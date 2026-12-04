@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sticker Studio</title>
+<style>
+:root{
+  --bg:#f5f3ef; --panel:#ffffff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e2dfd8;
+  --accent:#d6456b; --accent-ink:#fff; --sel:#2f7cf6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:18px;margin:0 auto 0 0}
+button,select,input,textarea{font:inherit}
+button{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 12px;border-radius:10px;cursor:pointer}
+button:hover{border-color:#c9c5bc}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+.status{font-size:13px;color:var(--muted)}
+.status.ok{color:#1d8a4e}
+main{display:grid;grid-template-columns:1fr 320px;gap:16px;padding:16px;max-width:1200px;margin:0 auto}
+@media (max-width:820px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.stage{display:flex;justify-content:center;padding:18px;background:repeating-conic-gradient(#ece9e3 0 25%,#f5f3ef 0 50%) 0 0/20px 20px;border-radius:10px;overflow:auto}
+canvas#view{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);touch-action:none;image-rendering:pixelated;max-width:100%}
+label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+textarea{min-height:70px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}
+.check{display:flex;gap:6px;align-items:center;font-size:14px;margin:8px 0}
+.check input{width:auto}
+h2{font-size:15px;margin:0 0 6px}
+.sep{height:1px;background:var(--line);margin:14px 0}
+.hint{font-size:12px;color:var(--muted)}
+.saved{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto}
+.saved div{display:flex;gap:6px}
+.saved div button:first-child{flex:1;text-align:left}
+</style>
+</head>
+<body>
+<header>
+  <h1>🖨️ Sticker Studio</h1>
+  <span id="status" class="status">Printer not connected</span>
+  <button id="btnConnect">Connect printer</button>
+  <button id="btnPrint" class="primary">Print</button>
+</header>
+
+<main>
+  <section class="card">
+    <div class="toolbar">
+      <button data-add="text">＋ Text</button>
+      <button data-add="frame">＋ Frame</button>
+      <button data-add="image">＋ Picture</button>
+      <button data-add="shape">＋ Shape</button>
+      <span style="flex:1"></span>
+      <button id="btnPreview" title="Show exactly what the printer will print">Preview: off</button>
+    </div>
+    <div class="stage"><canvas id="view"></canvas></div>
+    <p class="hint">Tap something to select it, drag to move, drag the blue corner to resize.</p>
+  </section>
+
+  <aside class="card">
+    <div id="props"></div>
+    <div class="sep"></div>
+    <h2>Sticker size</h2>
+    <div class="row">
+      <div><label class="f">Width (dots)</label><input id="pw" type="number" min="64" max="832" step="8"></div>
+      <div><label class="f">Length (mm)</label><input id="ph" type="number" min="5" max="300"></div>
+    </div>
+    <p class="hint">Most of these printers are 384 dots wide (about 48 mm print area, 8 dots per mm).</p>
+    <div class="sep"></div>
+    <h2>Printer settings</h2>
+    <div class="row">
+      <div><label class="f">Copies</label><input id="copies" type="number" min="1" max="20" value="1"></div>
+      <div><label class="f">Blank feed after</label><input id="feed" type="number" min="0" max="20" value="4"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="flip" checked> Turn upside down when printing</label>
+    <label class="f">Connection type</label>
+    <select id="conn">
+      <option value="serial">Classic Bluetooth (recommended for YHK printers)</option>
+      <option value="ble">Bluetooth Low Energy (try if the first fails)</option>
+    </select>
+    <div class="sep"></div>
+    <h2>My designs</h2>
+    <div class="row">
+      <input id="saveName" type="text" placeholder="Design name">
+      <button id="btnSave" style="flex:0">Save</button>
+    </div>
+    <div id="savedList" class="saved" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnNew">New</button>
+      <button id="btnPng">Download picture</button>
+    </div>
+  </aside>
+</main>
+<input type="file" id="filePick" accept="image/*" hidden>
+
+<script>
+'use strict';
+/* ===================== State ===================== */
+const DOTS_PER_MM = 8; // 203 dpi
+let doc = defaultDoc();
+let selId = null;
+let preview = false;
+const imgCache = new Map(); // src -> HTMLImageElement
+
+function defaultDoc(){
+  return { width:384, heightMm:30, elements:[
+    {id:uid(), type:'frame', x:6, y:6, w:372, h:228, style:'rounded', thick:4, radius:24},
+    {id:uid(), type:'text', x:20, y:40, w:344, h:160, text:'Hello!\nTap to edit me', font:'sans-serif', size:56, bold:true, italic:false, align:'center', fit:true},
+  ]};
+}
+function uid(){ return Math.random().toString(36).slice(2,9); }
+function heightPx(){ return Math.max(16, Math.round(doc.heightMm*DOTS_PER_MM)); }
+function sel(){ return doc.elements.find(e=>e.id===selId); }
+
+/* ===================== Rendering ===================== */
+const view = document.getElementById('view');
+const vctx = view.getContext('2d');
+
+function getImg(src){
+  if(imgCache.has(src)) return imgCache.get(src);
+  const im = new Image(); im.onload = ()=>{ draw(); }; im.src = src; imgCache.set(src, im); return im;
+}
+
+function roundRect(c,x,y,w,h,r){
+  r = Math.max(0, Math.min(r, w/2, h/2));
+  c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath();
+}
+
+function drawFrame(c,e){
+  const t=e.thick, half=t/2;
+  c.strokeStyle='#000'; c.fillStyle='#000'; c.lineWidth=t; c.setLineDash([]);
+  const x=e.x+half, y=e.y+half, w=e.w-t, h=e.h-t;
+  switch(e.style){
+    case 'square': c.strokeRect(x,y,w,h); break;
+    case 'rounded': roundRect(c,x,y,w,h,e.radius); c.stroke(); break;
+    case 'double':
+      roundRect(c,x,y,w,h,e.radius); c.stroke();
+      { const g=t*2.5; roundRect(c,x+g,y+g,w-2*g,h-2*g,Math.max(0,e.radius-g)); c.lineWidth=Math.max(1,t/2); c.stroke(); }
+      break;
+    case 'dashed': c.setLineDash([t*3,t*2]); roundRect(c,x,y,w,h,e.radius); c.stroke(); c.setLineDash([]); break;
+    case 'dotted': {
+      const step=t*2.4; const pts=perimeterPoints(x,y,w,h,step);
+      pts.forEach(p=>{c.beginPath();c.arc(p[0],p[1],t*0.7,0,7);c.fill();}); break; }
+    case 'scallop': {
+      const r=Math.max(4,t*2), step=r*2; c.lineWidth=Math.max(1,t/2);
+      const pts=perimeterPoints(x+r,y+r,w-2*r,h-2*r,step);
+      pts.forEach(p=>{c.beginPath();c.arc(p[0],p[1],r,0,7);c.stroke();});
+      c.fillStyle='#fff'; c.fillRect(x+r,y+r,w-2*r,h-2*r); c.fillStyle='#000';
+      break; }
+    case 'corners': {
+      const L=Math.min(w,h)*0.25; c.lineCap='round';
+      [[x,y,1,1],[x+w,y,-1,1],[x,y+h,1,-1],[x+w,y+h,-1,-1]].forEach(([cx,cy,dx,dy])=>{
+        c.beginPath(); c.moveTo(cx+dx*L,cy); c.lineTo(cx,cy); c.lineTo(cx,cy+dy*L); c.stroke();
+        c.beginPath(); c.arc(cx+dx*t*3,cy+dy*t*3,t*0.9,0,7); c.fill();
+      }); c.lineCap='butt'; break; }
+    case 'ticket': {
+      const r=Math.min(h/5, 22);
+      c.beginPath(); c.moveTo(x,y); c.lineTo(x+w,y); c.lineTo(x+w,y+h/2-r);
+      c.arc(x+w,y+h/2,r,-Math.PI/2,Math.PI/2,true); c.lineTo(x+w,y+h); c.lineTo(x,y+h);
+      c.lineTo(x,y+h/2+r); c.arc(x,y+h/2,r,Math.PI/2,-Math.PI/2,true); c.closePath(); c.stroke(); break; }
+  }
+}
+function perimeterPoints(x,y,w,h,step){
+  const pts=[], nx=Math.max(1,Math.round(w/step)), ny=Math.max(1,Math.round(h/step));
+  for(let i=0;i<nx;i++){pts.push([x+w*i/nx,y]);pts.push([x+w-w*i/nx,y+h]);}
+  for(let i=0;i<ny;i++){pts.push([x+w,y+h*i/ny]);pts.push([x,y+h-h*i/ny]);}
+  return pts;
+}
+
+function fontStr(e,size){ return `${e.italic?'italic ':''}${e.bold?'bold ':''}${size}px ${e.font}`; }
+function wrapLines(c,text,maxW){
+  const out=[];
+  text.split('\n').forEach(par=>{
+    const words=par.split(/(\s+)/); let line='';
+    words.forEach(w=>{
+      const test=line+w;
+      if(c.measureText(test).width>maxW && line.trim()!==''){ out.push(line.trimEnd()); line=w.trimStart(); }
+      else line=test;
+    });
+    out.push(line);
+  });
+  return out;
+}
+function layoutText(c,e){
+  let size=e.size, lines, lh;
+  for(;;){
+    c.font=fontStr(e,size); lines=wrapLines(c,e.text,e.w); lh=size*1.15;
+    const tooWide = lines.some(l=>c.measureText(l).width>e.w);
+    if(!e.fit || size<=8 || (lines.length*lh<=e.h && !tooWide)) break;
+    size-=2;
+  }
+  return {size,lines,lh};
+}
+function drawText(c,e){
+  const {size,lines,lh}=layoutText(c,e);
+  c.font=fontStr(e,size); c.fillStyle='#000'; c.textBaseline='middle';
+  c.textAlign=e.align; const ax = e.align==='left'?e.x : e.align==='right'?e.x+e.w : e.x+e.w/2;
+  const total=lines.length*lh; let y=e.y+(e.h-total)/2+lh/2;
+  lines.forEach(l=>{ c.fillText(l,ax,y); y+=lh; });
+}
+
+function drawShape(c,e){
+  c.fillStyle='#000'; c.strokeStyle='#000'; c.lineWidth=e.thick||4;
+  const cx=e.x+e.w/2, cy=e.y+e.h/2;
+  c.beginPath();
+  if(e.shape==='heart'){
+    const w=e.w,h=e.h; c.moveTo(cx,e.y+h*0.3);
+    c.bezierCurveTo(cx,e.y,e.x,e.y,e.x,e.y+h*0.35); c.bezierCurveTo(e.x,e.y+h*0.65,cx,e.y+h*0.8,cx,e.y+h);
+    c.bezierCurveTo(cx,e.y+h*0.8,e.x+w,e.y+h*0.65,e.x+w,e.y+h*0.35); c.bezierCurveTo(e.x+w,e.y,cx,e.y,cx,e.y+h*0.3);
+  } else if(e.shape==='star'){
+    for(let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, r=i%2?0.4:1;
+      c.lineTo(cx+Math.cos(a)*e.w/2*r, cy+Math.sin(a)*e.h/2*r); } c.closePath();
+  } else if(e.shape==='circle'){ c.ellipse(cx,cy,e.w/2,e.h/2,0,0,7); }
+  else if(e.shape==='line'){ c.moveTo(e.x,cy); c.lineTo(e.x+e.w,cy); c.stroke(); return; }
+  else { c.rect(e.x,e.y,e.w,e.h); }
+  if(e.filled) c.fill(); else { c.stroke(); }
+}
+
+const ditherCache = new Map();
+function ditheredImage(e){
+  const im=getImg(e.src); if(!im.complete||!im.naturalWidth) return null;
+  const key=[e.src.length,e.src.slice(-40),Math.round(e.w),Math.round(e.h),e.dither,e.bright,e.contrast].join('|');
+  if(ditherCache.has(key)) return ditherCache.get(key);
+  const w=Math.max(1,Math.round(e.w)), h=Math.max(1,Math.round(e.h));
+  const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
+  const c=cv.getContext('2d'); c.fillStyle='#fff'; c.fillRect(0,0,w,h);
+  // contain
+  const s=Math.min(w/im.naturalWidth,h/im.naturalHeight), dw=im.naturalWidth*s, dh=im.naturalHeight*s;
+  c.drawImage(im,(w-dw)/2,(h-dh)/2,dw,dh);
+  const d=c.getImageData(0,0,w,h), px=d.data, g=new Float32Array(w*h);
+  const br=(e.bright||0)*2.55, ct=1+(e.contrast||0)/100;
+  for(let i=0;i<w*h;i++){
+    const a=px[i*4+3]/255;
+    let v=(0.299*px[i*4]+0.587*px[i*4+1]+0.114*px[i*4+2])*a+255*(1-a);
+    v=(v-128)*ct+128+br; g[i]=v;
+  }
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x, old=g[i], nv=old<128?0:255; g[i]=nv;
+    if(e.dither){ const err=old-nv;
+      if(x+1<w) g[i+1]+=err*7/16;
+      if(y+1<h){ if(x>0) g[i+w-1]+=err*3/16; g[i+w]+=err*5/16; if(x+1<w) g[i+w+1]+=err/16; }
+    }
+  }
+  for(let i=0;i<w*h;i++){ const v=g[i]; px[i*4]=px[i*4+1]=px[i*4+2]=v; px[i*4+3]=255; }
+  c.putImageData(d,0,0);
+  ditherCache.clear(); // keep memory small: cache just the latest few
+  ditherCache.set(key,cv); return cv;
+}
+
+function renderLabel(c){
+  const W=doc.width, H=heightPx();
+  c.save(); c.fillStyle='#fff'; c.fillRect(0,0,W,H);
+  for(const e of doc.elements){
+    c.save();
+    if(e.type==='frame') drawFrame(c,e);
+    else if(e.type==='text') drawText(c,e);
+    else if(e.type==='shape') drawShape(c,e);
+    else if(e.type==='image'){ const cv=ditheredImage(e); if(cv){ c.imageSmoothingEnabled=false; c.drawImage(cv,Math.round(e.x),Math.round(e.y)); } }
+    c.restore();
+  }
+  c.restore();
+}
+
+/* Turn the design into 1-bit rows (1 = black) */
+function toBits(){
+  const W=doc.width, H=heightPx();
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const c=cv.getContext('2d'); renderLabel(c);
+  const px=c.getImageData(0,0,W,H).data, bpr=Math.ceil(W/8), out=new Uint8Array(bpr*H);
+  const flip=document.getElementById('flip').checked;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const sx=flip?W-1-x:x, sy=flip?H-1-y:y, i=(sy*W+sx)*4;
+    if(px[i]<128) out[y*bpr+(x>>3)] |= 0x80>>(x&7);
+  }
+  return {bits:out,bpr,H,W};
+}
+
+function draw(){
+  const W=doc.width, H=heightPx();
+  if(view.width!==W||view.height!==H){ view.width=W; view.height=H; }
+  renderLabel(vctx);
+  if(preview){
+    const d=vctx.getImageData(0,0,W,H), p=d.data;
+    for(let i=0;i<p.length;i+=4){ const v=p[i]<128?0:255; p[i]=p[i+1]=p[i+2]=v; }
+    vctx.putImageData(d,0,0);
+  }
+  const e=sel();
+  if(e && !preview){
+    vctx.save(); vctx.strokeStyle='#2f7cf6'; vctx.lineWidth=Math.max(1,2*scale()); vctx.setLineDash([6*scale(),4*scale()]);
+    vctx.strokeRect(e.x,e.y,e.w,e.h); vctx.setLineDash([]); vctx.fillStyle='#2f7cf6';
+    const hs=handleSize(); vctx.fillRect(e.x+e.w-hs/2,e.y+e.h-hs/2,hs,hs); vctx.restore();
+  }
+}
+function scale(){ const r=view.getBoundingClientRect(); return r.width? view.width/r.width : 1; }
+function handleSize(){ return 22*scale(); }
+
+/* ===================== Interaction ===================== */
+let drag=null;
+function toCanvas(ev){ const r=view.getBoundingClientRect(); return {x:(ev.clientX-r.left)*view.width/r.width, y:(ev.clientY-r.top)*view.height/r.height}; }
+view.addEventListener('pointerdown',ev=>{
+  const p=toCanvas(ev), hs=handleSize(), cur=sel();
+  if(cur && Math.abs(p.x-(cur.x+cur.w))<hs && Math.abs(p.y-(cur.y+cur.h))<hs){
+    drag={mode:'resize',e:cur,sx:p.x,sy:p.y,ow:cur.w,oh:cur.h};
+  } else {
+    const hit=[...doc.elements].reverse().find(e=>p.x>=e.x&&p.x<=e.x+e.w&&p.y>=e.y&&p.y<=e.y+e.h);
+    selId=hit?hit.id:null;
+    if(hit) drag={mode:'move',e:hit,sx:p.x,sy:p.y,ox:hit.x,oy:hit.y};
+    buildProps();
+  }
+  if(drag) view.setPointerCapture(ev.pointerId);
+  draw();
+});
+view.addEventListener('pointermove',ev=>{
+  if(!drag) return; const p=toCanvas(ev), e=drag.e;
+  if(drag.mode==='move'){ e.x=Math.round(drag.ox+p.x-drag.sx); e.y=Math.round(drag.oy+p.y-drag.sy); }
+  else { e.w=Math.max(10,Math.round(drag.ow+p.x-drag.sx)); e.h=Math.max(10,Math.round(drag.oh+p.y-drag.sy)); }
+  draw();
+});
+view.addEventListener('pointerup',()=>{ if(drag){ drag=null; autosave(); buildProps(); } });
+
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addEl(b.dataset.add));
+function addEl(type){
+  const W=doc.width,H=heightPx(); let e;
+  if(type==='text') e={type,x:20,y:H/2-30,w:W-40,h:60,text:'New text',font:'sans-serif',size:40,bold:false,italic:false,align:'center',fit:true};
+  if(type==='frame') e={type,x:4,y:4,w:W-8,h:H-8,style:'double',thick:4,radius:16};
+  if(type==='shape') e={type,x:W/2-40,y:H/2-40,w:80,h:80,shape:'heart',filled:true,thick:4};
+  if(type==='image'){ pickImage(); return; }
+  e.id=uid(); doc.elements.push(e); selId=e.id; buildProps(); draw(); autosave();
+}
+const filePick=document.getElementById('filePick');
+function pickImage(){ filePick.value=''; filePick.click(); }
+filePick.onchange=()=>{
+  const f=filePick.files[0]; if(!f) return;
+  const rd=new FileReader(); rd.onload=()=>{
+    // shrink big photos so saved designs stay small
+    const im=new Image(); im.onload=()=>{
+      const max=800, s=Math.min(1,max/Math.max(im.width,im.height));
+      const cv=document.createElement('canvas'); cv.width=im.width*s; cv.height=im.height*s;
+      cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+      const src=cv.toDataURL('image/jpeg',0.85);
+      const W=doc.width,H=heightPx(), r=Math.min((W-20)/cv.width,(H-20)/cv.height);
+      const e={id:uid(),type:'image',src,x:10,y:10,w:Math.round(cv.width*r),h:Math.round(cv.height*r),dither:true,bright:0,contrast:0};
+      doc.elements.push(e); selId=e.id; buildProps(); draw(); autosave();
+    }; im.src=rd.result;
+  }; rd.readAsDataURL(f);
+};
+
+/* ===================== Properties panel ===================== */
+const props=document.getElementById('props');
+function field(label,html){ return `<label class="f">${label}</label>${html}`; }
+function opt(v,cur,t){ return `<option value="${v}" ${v==cur?'selected':''}>${t||v}</option>`; }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+function buildProps(){
+  const e=sel();
+  if(!e){ props.innerHTML='<h2>Nothing selected</h2><p class="hint">Add text, a frame, a picture or a shape, or tap something on the sticker.</p>'; return; }
+  let h='';
+  if(e.type==='text'){
+    h+='<h2>Text</h2>'+field('Words',`<textarea data-k="text">${esc(e.text)}</textarea>`);
+    h+=field('Font',`<select data-k="font">${[['sans-serif','Plain'],['serif','Classic'],['Georgia, serif','Georgia'],['"Comic Sans MS", "Comic Neue", cursive','Comic'],['"Courier New", monospace','Typewriter'],['Impact, "Arial Black", sans-serif','Bold poster'],['"Brush Script MT", "Segoe Script", cursive','Script']].map(f=>opt(f[0],e.font,f[1])).join('')}</select>`);
+    h+=`<div class="row"><div>${field('Size',`<input type="number" data-k="size" min="8" max="300" value="${e.size}">`)}</div><div>${field('Align',`<select data-k="align">${opt('left',e.align,'Left')+opt('center',e.align,'Centre')+opt('right',e.align,'Right')}</select>`)}</div></div>`;
+    h+=`<label class="check"><input type="checkbox" data-k="bold" ${e.bold?'checked':''}> Bold</label>`;
+    h+=`<label class="check"><input type="checkbox" data-k="italic" ${e.italic?'checked':''}> Italic</label>`;
+    h+=`<label class="check"><input type="checkbox" data-k="fit" ${e.fit?'checked':''}> Shrink to fit the box</label>`;
+  }
+  if(e.type==='frame'){
+    h+='<h2>Frame</h2>'+field('Style',`<select data-k="style">${[['square','Square'],['rounded','Rounded'],['double','Double line'],['dashed','Dashed'],['dotted','Dots'],['scallop','Scalloped'],['corners','Fancy corners'],['ticket','Ticket']].map(s=>opt(s[0],e.style,s[1])).join('')}</select>`);
+    h+=`<div class="row"><div>${field('Thickness',`<input type="number" data-k="thick" min="1" max="30" value="${e.thick}">`)}</div><div>${field('Corner round',`<input type="number" data-k="radius" min="0" max="200" value="${e.radius}">`)}</div></div>`;
+  }
+  if(e.type==='shape'){
+    h+='<h2>Shape</h2>'+field('Shape',`<select data-k="shape">${[['heart','Heart'],['star','Star'],['circle','Circle'],['rect','Rectangle'],['line','Line']].map(s=>opt(s[0],e.shape,s[1])).join('')}</select>`);
+    h+=`<label class="check"><input type="checkbox" data-k="filled" ${e.filled?'checked':''}> Filled in</label>`;
+    h+=field('Line thickness',`<input type="number" data-k="thick" min="1" max="30" value="${e.thick}">`);
+  }
+  if(e.type==='image'){
+    h+='<h2>Picture</h2>';
+    h+=`<label class="check"><input type="checkbox" data-k="dither" ${e.dither?'checked':''}> Photo shading (dots)</label>`;
+    h+=field('Brightness',`<input type="range" data-k="bright" min="-60" max="60" value="${e.bright}" style="width:100%">`);
+    h+=field('Contrast',`<input type="range" data-k="contrast" min="-50" max="100" value="${e.contrast}" style="width:100%">`);
+  }
+  h+=`<div class="row" style="margin-top:12px"><div>${field('X',`<input type="number" data-k="x" value="${Math.round(e.x)}">`)}</div><div>${field('Y',`<input type="number" data-k="y" value="${Math.round(e.y)}">`)}</div></div>`;
+  h+=`<div class="row"><div>${field('W',`<input type="number" data-k="w" value="${Math.round(e.w)}">`)}</div><div>${field('H',`<input type="number" data-k="h" value="${Math.round(e.h)}">`)}</div></div>`;
+  h+=`<div class="row" style="margin-top:12px"><button data-act="center">Centre</button><button data-act="front">To front</button><button data-act="back">To back</button></div>`;
+  h+=`<div class="row" style="margin-top:8px"><button data-act="dup">Duplicate</button><button data-act="del" style="color:#b3261e">Delete</button></div>`;
+  props.innerHTML=h;
+  props.querySelectorAll('[data-k]').forEach(inp=>{
+    inp.addEventListener('input',()=>{
+      const k=inp.dataset.k; let v = inp.type==='checkbox'?inp.checked : (inp.type==='number'||inp.type==='range')?Number(inp.value):inp.value;
+      e[k]=v; draw(); autosave();
+    });
+  });
+  props.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
+    const a=b.dataset.act, i=doc.elements.indexOf(e);
+    if(a==='del'){ doc.elements.splice(i,1); selId=null; }
+    if(a==='dup'){ const c={...e,id:uid(),x:e.x+10,y:e.y+10}; doc.elements.push(c); selId=c.id; }
+    if(a==='front'){ doc.elements.splice(i,1); doc.elements.push(e); }
+    if(a==='back'){ doc.elements.splice(i,1); doc.elements.unshift(e); }
+    if(a==='center'){ e.x=Math.round((doc.width-e.w)/2); e.y=Math.round((heightPx()-e.h)/2); }
+    buildProps(); draw(); autosave();
+  });
+}
+window.addEventListener('keydown',ev=>{
+  if((ev.key==='Delete'||ev.key==='Backspace') && sel() && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
+    doc.elements=doc.elements.filter(e=>e.id!==selId); selId=null; buildProps(); draw(); autosave();
+  }
+});
+
+/* ===================== Size, preview, saving ===================== */
+const pw=document.getElementById('pw'), ph=document.getElementById('ph');
+function syncSize(){ pw.value=doc.width; ph.value=doc.heightMm; }
+pw.onchange=()=>{ doc.width=Math.max(64,Math.round(Number(pw.value)/8)*8)||384; syncSize(); draw(); autosave(); };
+ph.oninput=()=>{ const v=Number(ph.value); if(v>=5){ doc.heightMm=v; draw(); autosave(); } };
+document.getElementById('btnPreview').onclick=function(){ preview=!preview; this.textContent='Preview: '+(preview?'on':'off'); draw(); };
+
+function store(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(_){ } }
+function load(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(_){ return d; } }
+function autosave(){ store('ss.current',doc); }
+function savedDesigns(){ return load('ss.saved',{}); }
+function renderSaved(){
+  const list=document.getElementById('savedList'), s=savedDesigns(), names=Object.keys(s).sort();
+  list.innerHTML = names.length? '' : '<span class="hint">No saved designs yet.</span>';
+  names.forEach(n=>{
+    const d=document.createElement('div');
+    const o=document.createElement('button'); o.textContent=n; o.onclick=()=>{ doc=JSON.parse(JSON.stringify(s[n])); selId=null; syncSize(); buildProps(); draw(); autosave(); document.getElementById('saveName').value=n; };
+    const x=document.createElement('button'); x.textContent='✕'; x.title='Remove'; x.onclick=()=>{ const all=savedDesigns(); delete all[n]; store('ss.saved',all); renderSaved(); };
+    d.append(o,x); list.append(d);
+  });
+}
+document.getElementById('btnSave').onclick=()=>{
+  const n=document.getElementById('saveName').value.trim()||('Sticker '+new Date().toLocaleString());
+  const all=savedDesigns(); all[n]=doc; store('ss.saved',all); renderSaved();
+};
+document.getElementById('btnNew').onclick=()=>{ doc={width:doc.width,heightMm:doc.heightMm,elements:[]}; selId=null; buildProps(); draw(); autosave(); };
+document.getElementById('btnPng').onclick=()=>{
+  const cv=document.createElement('canvas'); cv.width=doc.width; cv.height=heightPx(); renderLabel(cv.getContext('2d'));
+  const a=document.createElement('a'); a.download='sticker.png'; a.href=cv.toDataURL('image/png'); a.click();
+};
+
+/* ===================== Printer ===================== */
+/* Protocol for YHK-xxxx printers (WalkPrint app), from community reverse engineering:
+   classic Bluetooth serial (SPP / RFCOMM), ESC/POS-style commands:
+     ESC @            1B 40          reset
+     (start)          1D 49 F0 19    sent by the original scripts before printing
+     GS v 0           1D 76 30 00 xL xH yL yH <bitmap>   raster image, 1 bit per dot, MSB first, 1 = black
+     LF x N           0A ...         feed paper out                                  */
+const statusEl=document.getElementById('status');
+function setStatus(t,ok){ statusEl.textContent=t; statusEl.className='status'+(ok?' ok':''); }
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+let link=null; // {write(Uint8Array), close()}
+
+const BLE_CANDIDATES=[ // [service, writeCharacteristic] used by many cheap printers
+  ['0000ff00-0000-1000-8000-00805f9b34fb','0000ff02-0000-1000-8000-00805f9b34fb'],
+  ['0000ae30-0000-1000-8000-00805f9b34fb','0000ae01-0000-1000-8000-00805f9b34fb'],
+  ['000018f0-0000-1000-8000-00805f9b34fb','00002af1-0000-1000-8000-00805f9b34fb'],
+  ['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'],
+  ['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
+  ['0000fee7-0000-1000-8000-00805f9b34fb','0000fec7-0000-1000-8000-00805f9b34fb'],
+];
+
+async function connectSerial(){
+  if(!('serial' in navigator)) throw new Error('This browser cannot reach Bluetooth printers. Use Google Chrome (Android, Windows, Mac) or Microsoft Edge.');
+  const SPP='00001101-0000-1000-8000-00805f9b34fb';
+  let port;
+  try{ port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]}); }
+  catch(err){ if(err.name==='NotFoundError') throw new Error('No printer chosen. Make sure the printer is on and paired in your Bluetooth settings first.'); throw err; }
+  await port.open({baudRate:115200});
+  const writer=port.writable.getWriter();
+  return { kind:'Classic Bluetooth',
+    async write(bytes){ for(let i=0;i<bytes.length;i+=512){ await writer.write(bytes.slice(i,i+512)); await sleep(15); } },
+    async close(){ try{ writer.releaseLock(); await port.close(); }catch(_){ } } };
+}
+async function connectBle(){
+  if(!navigator.bluetooth) throw new Error('This browser has no Bluetooth Low Energy support. Use Google Chrome.');
+  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:BLE_CANDIDATES.map(c=>c[0])});
+  const gatt=await dev.gatt.connect();
+  let ch=null;
+  for(const [s,c] of BLE_CANDIDATES){
+    try{ const svc=await gatt.getPrimaryService(s); ch=await svc.getCharacteristic(c); break; }catch(_){ }
+  }
+  if(!ch){ // last resort: any writable characteristic
+    for(const [s] of BLE_CANDIDATES){ try{ const svc=await gatt.getPrimaryService(s);
+      for(const c of await svc.getCharacteristics()){ if(c.properties.write||c.properties.writeWithoutResponse){ ch=c; break; } } }catch(_){ } if(ch) break; }
+  }
+  if(!ch){ gatt.disconnect(); throw new Error('Connected, but could not find a way to send data. Try Classic Bluetooth instead.'); }
+  const noResp=ch.properties.writeWithoutResponse;
+  return { kind:'Bluetooth LE',
+    async write(bytes){ for(let i=0;i<bytes.length;i+=180){ const part=bytes.slice(i,i+180);
+      if(noResp) await ch.writeValueWithoutResponse(part); else await ch.writeValueWithResponse(part); await sleep(noResp?20:0); } },
+    async close(){ try{ gatt.disconnect(); }catch(_){ } } };
+}
+
+document.getElementById('btnConnect').onclick=async()=>{
+  try{
+    if(link){ await link.close(); link=null; setStatus('Printer not connected'); document.getElementById('btnConnect').textContent='Connect printer'; return; }
+    setStatus('Connecting…');
+    link = document.getElementById('conn').value==='ble' ? await connectBle() : await connectSerial();
+    setStatus('Connected ('+link.kind+')',true); document.getElementById('btnConnect').textContent='Disconnect';
+  }catch(err){ link=null; setStatus('Not connected'); alertMsg(err); }
+};
+
+function u8(...a){ return new Uint8Array(a); }
+async function printJob(){
+  const {bits,bpr,H}=toBits();
+  await link.write(u8(0x1B,0x40)); await sleep(300);
+  await link.write(u8(0x1D,0x49,0xF0,0x19)); await sleep(300);
+  const BAND=256; // send the picture in strips so the printer's memory never overflows
+  for(let y=0;y<H;y+=BAND){
+    const rows=Math.min(BAND,H-y);
+    const head=u8(0x1D,0x76,0x30,0x00, bpr&255, bpr>>8, rows&255, rows>>8);
+    const body=bits.subarray(y*bpr,(y+rows)*bpr);
+    const pkt=new Uint8Array(head.length+body.length); pkt.set(head); pkt.set(body,head.length);
+    await link.write(pkt); await sleep(60);
+    setStatus(`Printing… ${Math.round(100*(y+rows)/H)}%`,true);
+  }
+  const n=Number(document.getElementById('feed').value)||0;
+  if(n) await link.write(new Uint8Array(n).fill(0x0A));
+  await sleep(800);
+}
+document.getElementById('btnPrint').onclick=async()=>{
+  if(!link){ document.getElementById('btnConnect').click(); return; }
+  const btn=document.getElementById('btnPrint'); btn.disabled=true;
+  try{
+    const copies=Math.max(1,Number(document.getElementById('copies').value)||1);
+    for(let i=0;i<copies;i++) await printJob();
+    setStatus('Done! Connected ('+link.kind+')',true);
+  }catch(err){ setStatus('Print failed'); alertMsg(err); }
+  btn.disabled=false;
+};
+function alertMsg(err){ console.error(err); setStatus(String(err.message||err)); }
+
+/* ===================== Start ===================== */
+const saved=load('ss.current',null); if(saved&&saved.elements) doc=saved;
+syncSize(); buildProps(); renderSaved(); draw();
+window.addEventListener('resize',draw);
+</script>
+</body>
+</html>
