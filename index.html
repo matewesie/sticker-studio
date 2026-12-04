@@ -103,8 +103,8 @@ h2{font-size:15px;margin:0 0 6px}
     <label class="f">Connection type</label>
     <p class="hint" id="diag"></p>
     <select id="conn">
-      <option value="serial">Classic Bluetooth (recommended for YHK printers)</option>
-      <option value="ble">Bluetooth Low Energy (try if the first fails)</option>
+      <option value="ble">Bluetooth Low Energy</option>
+      <option value="serial">Classic Bluetooth</option>
     </select>
     <div class="sep"></div>
     <h2>My designs</h2>
@@ -489,6 +489,12 @@ const BLE_CANDIDATES=[ // [service, writeCharacteristic] used by many cheap prin
   ['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'],
   ['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
   ['0000fee7-0000-1000-8000-00805f9b34fb','0000fec7-0000-1000-8000-00805f9b34fb'],
+  ['0000ffe0-0000-1000-8000-00805f9b34fb','0000ffe1-0000-1000-8000-00805f9b34fb'],
+  ['0000fff0-0000-1000-8000-00805f9b34fb','0000fff2-0000-1000-8000-00805f9b34fb'],
+  ['0000ae3a-0000-1000-8000-00805f9b34fb','0000ae3b-0000-1000-8000-00805f9b34fb'],
+  ['0000af30-0000-1000-8000-00805f9b34fb','0000af01-0000-1000-8000-00805f9b34fb'],
+  ['0000abf0-0000-1000-8000-00805f9b34fb','0000abf1-0000-1000-8000-00805f9b34fb'],
+  ['0000ff80-0000-1000-8000-00805f9b34fb','0000ff82-0000-1000-8000-00805f9b34fb'],
 ];
 
 async function connectSerial(){
@@ -496,7 +502,7 @@ async function connectSerial(){
   const SPP='00001101-0000-1000-8000-00805f9b34fb';
   let port;
   try{ port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]}); }
-  catch(err){ if(err.name==='NotFoundError') throw new Error('No printer chosen. Make sure the printer is on and paired in your Bluetooth settings first.'); throw err; }
+  catch(err){ if(err.name==='NotFoundError'){ document.getElementById('conn').value='ble'; throw new Error('No printer was found or chosen with Classic Bluetooth. I have switched Connection type to Low Energy. Tap Connect printer again and pick YHK-B7C2 from the list.'); } throw err; }
   try{ await port.open({baudRate:115200}); }
   catch(err){ const e=new Error('The phone found the printer but could not open a connection to it. Make sure the WalkPrint app is fully closed (swipe it away from recent apps), turn the printer off and on, then try again. If it still fails, switch Connection type to Low Energy.'); e.name=err.name; e.message2=err.message; throw e; }
   const writer=port.writable.getWriter();
@@ -516,9 +522,16 @@ async function connectBle(){
     for(const [s] of BLE_CANDIDATES){ try{ const svc=await gatt.getPrimaryService(s);
       for(const c of await svc.getCharacteristics()){ if(c.properties.write||c.properties.writeWithoutResponse){ ch=c; break; } } }catch(_){ } if(ch) break; }
   }
-  if(!ch){ gatt.disconnect(); throw new Error('Connected, but could not find a way to send data. Try Classic Bluetooth instead.'); }
+  if(!ch){
+    let found=[]; try{ found=(await gatt.getPrimaryServices()).map(x=>x.uuid.slice(4,8)); }catch(_){ }
+    gatt.disconnect();
+    const e=new Error('The phone connected to the printer but could not find where to send the sticker. Please send Claude a screenshot of this message.');
+    e.name='NoWritableCharacteristic'; e.message2='device="'+(dev.name||'?')+'" services seen: '+(found.join(',')||'none of the known ones'); throw e;
+  }
+  dev.addEventListener('gattserverdisconnected',()=>{ if(link){ link=null; setStatus('Printer disconnected'); document.getElementById('btnConnect').textContent='Connect printer'; } });
   const noResp=ch.properties.writeWithoutResponse;
-  return { kind:'Bluetooth LE',
+  const used=ch.service.uuid.slice(4,8)+'/'+ch.uuid.slice(4,8);
+  return { kind:'Bluetooth LE '+used,
     async write(bytes){ for(let i=0;i<bytes.length;i+=180){ const part=bytes.slice(i,i+180);
       if(noResp) await ch.writeValueWithoutResponse(part); else await ch.writeValueWithResponse(part); await sleep(noResp?20:0); } },
     async close(){ try{ gatt.disconnect(); }catch(_){ } } };
