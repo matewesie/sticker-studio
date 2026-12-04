@@ -38,6 +38,8 @@ h2{font-size:15px;margin:0 0 6px}
 .hint{font-size:12px;color:var(--muted)}
 .saved{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto}
 .saved div{display:flex;gap:6px}
+.msg{max-width:1200px;margin:12px auto 0;padding:12px 16px;border-radius:12px;background:#fdecee;color:#8a1c2b;border:1px solid #f3c2ca;font-size:14px;white-space:pre-wrap}
+@media (max-width:1232px){.msg{margin:12px 16px 0}}
 .saved div button:first-child{flex:1;text-align:left}
 .labs{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;background:#ece9e3;border-radius:10px;max-height:520px;overflow:auto}
 .lab{position:relative;cursor:pointer;width:100%;max-width:300px;line-height:0}
@@ -55,6 +57,7 @@ h2{font-size:15px;margin:0 0 6px}
   <button id="btnPrintAll" class="primary printbtn">Print all (<span id="labelCount">1</span>)</button>
 </header>
 
+<div id="msg" class="msg" hidden></div>
 <main>
   <section class="card">
     <div class="toolbar">
@@ -98,6 +101,7 @@ h2{font-size:15px;margin:0 0 6px}
     </div>
     <label class="check"><input type="checkbox" id="flip" checked> Turn upside down when printing</label>
     <label class="f">Connection type</label>
+    <p class="hint" id="diag"></p>
     <select id="conn">
       <option value="serial">Classic Bluetooth (recommended for YHK printers)</option>
       <option value="ble">Bluetooth Low Energy (try if the first fails)</option>
@@ -493,7 +497,8 @@ async function connectSerial(){
   let port;
   try{ port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]}); }
   catch(err){ if(err.name==='NotFoundError') throw new Error('No printer chosen. Make sure the printer is on and paired in your Bluetooth settings first.'); throw err; }
-  await port.open({baudRate:115200});
+  try{ await port.open({baudRate:115200}); }
+  catch(err){ const e=new Error('The phone found the printer but could not open a connection to it. Make sure the WalkPrint app is fully closed (swipe it away from recent apps), turn the printer off and on, then try again. If it still fails, switch Connection type to Low Energy.'); e.name=err.name; e.message2=err.message; throw e; }
   const writer=port.writable.getWriter();
   return { kind:'Classic Bluetooth',
     async write(bytes){ for(let i=0;i<bytes.length;i+=512){ await writer.write(bytes.slice(i,i+512)); await sleep(15); } },
@@ -522,7 +527,7 @@ async function connectBle(){
 document.getElementById('btnConnect').onclick=async()=>{
   try{
     if(link){ await link.close(); link=null; setStatus('Printer not connected'); document.getElementById('btnConnect').textContent='Connect printer'; return; }
-    setStatus('Connecting…');
+    setStatus('Connecting…'); clearMsg();
     link = document.getElementById('conn').value==='ble' ? await connectBle() : await connectSerial();
     setStatus('Connected ('+link.kind+')',true); document.getElementById('btnConnect').textContent='Disconnect';
   }catch(err){ link=null; setStatus('Not connected'); alertMsg(err); }
@@ -588,7 +593,18 @@ function asProject(o){ // accept old single-sticker saves too
   return {labels:[defaultDoc()], cur:0};
 }
 
-function alertMsg(err){ console.error(err); setStatus(String(err.message||err)); }
+function alertMsg(err){
+  console.error(err); setStatus('Not working, see the message above');
+  const m=document.getElementById('msg');
+  m.textContent='⚠️ '+(err.message||err)+(err.name&&err.name!=='Error'?`\n\n(Technical detail for Claude: ${err.name}: ${err.message2||err.message})`:'');
+  m.hidden=false; m.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function clearMsg(){ document.getElementById('msg').hidden=true; }
+function diag(){
+  const ua=navigator.userAgent, chrome=(ua.match(/Chrome\/(\d+)/)||[])[1]||'not Chrome';
+  document.getElementById('diag').textContent=`Check: Chrome ${chrome} · classic Bluetooth ${'serial' in navigator?'available':'NOT available'} · Low Energy ${navigator.bluetooth?'available':'NOT available'} · secure page ${window.isSecureContext?'yes':'NO'}`;
+}
+diag();
 
 /* ===================== Start ===================== */
 project=asProject(load('ss.project',null)||load('ss.current',null));
