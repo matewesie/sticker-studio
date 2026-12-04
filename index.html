@@ -20,12 +20,24 @@ button.primary{background:var(--accent);color:var(--accent-ink);border-color:var
 button:disabled{opacity:.5;cursor:default}
 .status{font-size:13px;color:var(--muted)}
 .status.ok{color:#1d8a4e}
-main{display:grid;grid-template-columns:1fr 320px;gap:16px;padding:16px;max-width:1200px;margin:0 auto}
-@media (max-width:820px){main{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px;max-width:1400px;margin:0 auto;align-items:start}
+.c-design{grid-column:1;grid-row:1}.c-props{grid-column:2;grid-row:1;position:sticky;top:70px}
+.c-stickers{grid-column:1;grid-row:2}.c-settings{grid-column:2;grid-row:2}
+@media (max-width:820px){
+  main{grid-template-columns:minmax(0,1fr);padding:8px;gap:10px}
+  .c-design,.c-props,.c-stickers,.c-settings{grid-column:1;grid-row:auto;position:static}
+  .card{padding:10px}
+  .stage{padding:6px!important}
+  header{padding:8px 10px}
+}
+.editbar{position:sticky;top:58px;z-index:3;background:var(--panel);padding:4px 0;margin-bottom:8px}
+.editbar button{padding:8px 10px}
+button.danger{color:#b3261e}
+.zl{font-size:13px;color:var(--muted);min-width:42px;text-align:center;flex:0!important}
+.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.stage{display:flex;justify-content:center;padding:18px;background:repeating-conic-gradient(#ece9e3 0 25%,#f5f3ef 0 50%) 0 0/20px 20px;border-radius:10px;overflow:auto}
-canvas#view{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);touch-action:none;image-rendering:pixelated;max-width:100%}
+.stage{display:block;padding:14px;min-height:240px;max-height:75vh;background:repeating-conic-gradient(#ece9e3 0 25%,#f5f3ef 0 50%) 0 0/20px 20px;border-radius:10px;overflow:auto}
+canvas#view{display:block;margin:0 auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);touch-action:none;image-rendering:pixelated}
 label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 input[type=text],input[type=number],select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
 textarea{min-height:70px;resize:vertical}
@@ -59,18 +71,29 @@ h2{font-size:15px;margin:0 0 6px}
 
 <div id="msg" class="msg" hidden></div>
 <main>
-  <section class="card">
+  <section class="card c-design">
     <div class="toolbar">
       <button data-add="text">＋ Text</button>
       <button data-add="frame">＋ Frame</button>
       <button data-add="image">＋ Picture</button>
       <button data-add="shape">＋ Shape</button>
-      <span style="flex:1"></span>
-      <button id="btnPreview" title="Show exactly what the printer will print">Preview: off</button>
     </div>
-    <div class="stage"><canvas id="view"></canvas></div>
-    <p class="hint">Tap something to select it, drag to move, drag the blue corner to resize.</p>
-    <div class="sep"></div>
+    <div class="toolbar editbar">
+      <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
+      <button id="btnDel" class="danger" disabled>🗑 Delete</button>
+      <button id="btnDupEl" disabled>⧉ Copy</button>
+      <span style="flex:1"></span>
+      <button id="zoomOut" title="Zoom out">−</button>
+      <span id="zoomLbl" class="zl">100%</span>
+      <button id="zoomIn" title="Zoom in">＋</button>
+      <button id="btnPreview" title="Show exactly what the printer will print">👁</button>
+    </div>
+    <div class="stage" id="stage"><canvas id="view"></canvas></div>
+    <p class="hint">Tap something to select it, drag to move, drag the blue corner to resize. When zoomed in, drag an empty spot to move around.</p>
+  </section>
+
+  <section class="card c-stickers">
     <h2>All stickers</h2>
     <p class="hint">Each one prints as its own sticker, top to bottom. Tap one to edit it.</p>
     <div class="toolbar">
@@ -84,9 +107,9 @@ h2{font-size:15px;margin:0 0 6px}
     <button id="btnPrintAll2" class="primary printbtn" style="width:100%;margin-top:12px">Print all stickers</button>
   </section>
 
-  <aside class="card">
-    <div id="props"></div>
-    <div class="sep"></div>
+  <aside class="card c-props"><div id="props"></div></aside>
+
+  <aside class="card c-settings">
     <h2>Sticker size</h2>
     <div class="row">
       <div><label class="f">Width (dots)</label><input id="pw" type="number" min="64" max="832" step="8"></div>
@@ -100,6 +123,18 @@ h2{font-size:15px;margin:0 0 6px}
       <div><label class="f">Blank feed after</label><input id="feed" type="number" min="0" max="20" value="4"></div>
     </div>
     <label class="check"><input type="checkbox" id="flip" checked> Turn upside down when printing</label>
+    <label class="f">Printer language</label>
+    <select id="lang">
+      <option value="escpos">A: Receipt style</option>
+      <option value="cat">B: Mini printer style</option>
+      <option value="escstar">C: Receipt style, line by line</option>
+    </select>
+    <p class="hint">Not sure which? Connect, then try each test. Keep the one that prints.</p>
+    <div class="row">
+      <button class="printbtn" data-test="escpos:A">Test A</button>
+      <button class="printbtn" data-test="cat:B">Test B</button>
+      <button class="printbtn" data-test="escstar:C">Test C</button>
+    </div>
     <label class="f">Connection type</label>
     <p class="hint" id="diag"></p>
     <select id="conn">
@@ -186,6 +221,25 @@ function drawFrame(c,e){
         c.beginPath(); c.moveTo(cx+dx*L,cy); c.lineTo(cx,cy); c.lineTo(cx,cy+dy*L); c.stroke();
         c.beginPath(); c.arc(cx+dx*t*3,cy+dy*t*3,t*0.9,0,7); c.fill();
       }); c.lineCap='butt'; break; }
+    case 'hearts': case 'stars': {
+      const sz=Math.max(8,t*3), pts=perimeterPoints(x+sz/2,y+sz/2,w-sz,h-sz,sz*1.5);
+      pts.forEach(p=>{ c.beginPath(); if(e.style==='hearts') heartPath(c,p[0]-sz/2,p[1]-sz/2,sz,sz); else starPath(c,p[0],p[1],sz/2); c.fill(); });
+      break; }
+    case 'wavy': {
+      const a=Math.max(3,t*1.2), per=Math.max(16,t*6); c.lineWidth=Math.max(1,t*0.6);
+      const edgeW=(x0,y0,x1,y1)=>{ const L=Math.hypot(x1-x0,y1-y0), n=Math.max(1,Math.round(L/per)), ux=(x1-x0)/L, uy=(y1-y0)/L;
+        c.moveTo(x0,y0); for(let i=0;i<=n*12;i++){ const d=L*i/(n*12), o=Math.sin(d/L*n*2*Math.PI)*a; c.lineTo(x0+ux*d-uy*o, y0+uy*d+ux*o); } };
+      c.beginPath(); edgeW(x+a,y+a,x+w-a,y+a); edgeW(x+w-a,y+a,x+w-a,y+h-a); edgeW(x+w-a,y+h-a,x+a,y+h-a); edgeW(x+a,y+h-a,x+a,y+a); c.stroke(); break; }
+    case 'stitched': {
+      roundRect(c,x,y,w,h,e.radius); c.stroke();
+      const g=t*2.5; c.lineWidth=Math.max(1,t/2); c.setLineDash([t*2,t*1.5]);
+      roundRect(c,x+g,y+g,w-2*g,h-2*g,Math.max(0,e.radius-g)); c.stroke(); c.setLineDash([]); break; }
+    case 'thick-thin': {
+      c.lineWidth=t*2; roundRect(c,x+t/2,y+t/2,w-t,h-t,e.radius); c.stroke();
+      const g=t*3.5; c.lineWidth=Math.max(1,t/3); roundRect(c,x+g,y+g,w-2*g,h-2*g,Math.max(0,e.radius-g)); c.stroke(); break; }
+    case 'banner': {
+      const n=Math.min(h/3,40);
+      c.beginPath(); c.moveTo(x,y); c.lineTo(x+w,y); c.lineTo(x+w-n,y+h/2); c.lineTo(x+w,y+h); c.lineTo(x,y+h); c.lineTo(x+n,y+h/2); c.closePath(); c.stroke(); break; }
     case 'ticket': {
       const r=Math.min(h/5, 22);
       c.beginPath(); c.moveTo(x,y); c.lineTo(x+w,y); c.lineTo(x+w,y+h/2-r);
@@ -193,6 +247,12 @@ function drawFrame(c,e){
       c.lineTo(x,y+h/2+r); c.arc(x,y+h/2,r,Math.PI/2,-Math.PI/2,true); c.closePath(); c.stroke(); break; }
   }
 }
+function heartPath(c,x,y,w,h){
+  const cx=x+w/2; c.moveTo(cx,y+h*0.3);
+  c.bezierCurveTo(cx,y,x,y,x,y+h*0.35); c.bezierCurveTo(x,y+h*0.65,cx,y+h*0.8,cx,y+h);
+  c.bezierCurveTo(cx,y+h*0.8,x+w,y+h*0.65,x+w,y+h*0.35); c.bezierCurveTo(x+w,y,cx,y,cx,y+h*0.3);
+}
+function starPath(c,cx,cy,r){ for(let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, k=i%2?0.42:1; c.lineTo(cx+Math.cos(a)*r*k, cy+Math.sin(a)*r*k); } c.closePath(); }
 function perimeterPoints(x,y,w,h,step){
   const pts=[], nx=Math.max(1,Math.round(w/step)), ny=Math.max(1,Math.round(h/step));
   for(let i=0;i<nx;i++){pts.push([x+w*i/nx,y]);pts.push([x+w-w*i/nx,y+h]);}
@@ -308,9 +368,21 @@ function toBits(lab){
   return {bits:out,bpr,H,W};
 }
 
+let zoom=1;
+const stage=document.getElementById('stage');
+function sizeView(){
+  const cs=getComputedStyle(stage), pad=parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight);
+  const fit=Math.min(900, Math.max(200, stage.clientWidth-pad));
+  view.style.width=Math.round(fit*zoom)+'px';
+  document.getElementById('zoomLbl').textContent=Math.round(zoom*100)+'%';
+}
+function setZoom(z){ zoom=Math.max(1,Math.min(4,z)); sizeView(); draw(); }
+document.getElementById('zoomIn').onclick=()=>setZoom(zoom*1.5);
+document.getElementById('zoomOut').onclick=()=>setZoom(zoom/1.5);
 function draw(){
   const W=doc.width, H=heightPx();
   if(view.width!==W||view.height!==H){ view.width=W; view.height=H; }
+  updateEditBar();
   renderLabel(vctx);
   if(preview){
     const d=vctx.getImageData(0,0,W,H), p=d.data;
@@ -335,21 +407,29 @@ view.addEventListener('pointerdown',ev=>{
   if(cur && Math.abs(p.x-(cur.x+cur.w))<hs && Math.abs(p.y-(cur.y+cur.h))<hs){
     drag={mode:'resize',e:cur,sx:p.x,sy:p.y,ow:cur.w,oh:cur.h};
   } else {
-    const hit=[...doc.elements].reverse().find(e=>p.x>=e.x&&p.x<=e.x+e.w&&p.y>=e.y&&p.y<=e.y+e.h);
+    const edge=24*scale();
+    const inside=e=>p.x>=e.x&&p.x<=e.x+e.w&&p.y>=e.y&&p.y<=e.y+e.h;
+    // frames are only "grabbable" near their border, so you can tap things inside them
+    const onBorder=e=>inside(e)&&(p.x<e.x+edge||p.x>e.x+e.w-edge||p.y<e.y+edge||p.y>e.y+e.h-edge);
+    const hit=[...doc.elements].reverse().find(e=>e.type==='frame'?onBorder(e):inside(e));
     selId=hit?hit.id:null;
     if(hit) drag={mode:'move',e:hit,sx:p.x,sy:p.y,ox:hit.x,oy:hit.y};
+    else if(zoom>1) drag={mode:'pan',cx:ev.clientX,cy:ev.clientY,sl:stage.scrollLeft,st:stage.scrollTop};
     buildProps();
   }
   if(drag) view.setPointerCapture(ev.pointerId);
   draw();
 });
 view.addEventListener('pointermove',ev=>{
-  if(!drag) return; const p=toCanvas(ev), e=drag.e;
+  if(!drag) return;
+  if(drag.mode==='pan'){ stage.scrollLeft=drag.sl-(ev.clientX-drag.cx); stage.scrollTop=drag.st-(ev.clientY-drag.cy); return; }
+  const p=toCanvas(ev), e=drag.e;
   if(drag.mode==='move'){ e.x=Math.round(drag.ox+p.x-drag.sx); e.y=Math.round(drag.oy+p.y-drag.sy); }
   else { e.w=Math.max(10,Math.round(drag.ow+p.x-drag.sx)); e.h=Math.max(10,Math.round(drag.oh+p.y-drag.sy)); }
   draw();
 });
-view.addEventListener('pointerup',()=>{ if(drag){ drag=null; autosave(); buildProps(); } });
+view.addEventListener('pointerup',()=>{ if(drag){ const m=drag.mode; drag=null; if(m!=='pan'){ autosave(); buildProps(); } } });
+view.addEventListener('pointercancel',()=>{ drag=null; });
 
 document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addEl(b.dataset.add));
 function addEl(type){
@@ -396,7 +476,7 @@ function buildProps(){
     h+=`<label class="check"><input type="checkbox" data-k="fit" ${e.fit?'checked':''}> Shrink to fit the box</label>`;
   }
   if(e.type==='frame'){
-    h+='<h2>Frame</h2>'+field('Style',`<select data-k="style">${[['square','Square'],['rounded','Rounded'],['double','Double line'],['dashed','Dashed'],['dotted','Dots'],['scallop','Scalloped'],['corners','Fancy corners'],['ticket','Ticket']].map(s=>opt(s[0],e.style,s[1])).join('')}</select>`);
+    h+='<h2>Frame</h2>'+field('Style',`<select data-k="style">${[['square','Square'],['rounded','Rounded'],['double','Double line'],['dashed','Dashed'],['dotted','Dots'],['scallop','Scalloped'],['corners','Fancy corners'],['ticket','Ticket'],['stitched','Stitched'],['thick-thin','Thick and thin'],['wavy','Wavy'],['hearts','Hearts'],['stars','Stars'],['banner','Banner']].map(s=>opt(s[0],e.style,s[1])).join('')}</select>`);
     h+=`<div class="row"><div>${field('Thickness',`<input type="number" data-k="thick" min="1" max="30" value="${e.thick}">`)}</div><div>${field('Corner round',`<input type="number" data-k="radius" min="0" max="200" value="${e.radius}">`)}</div></div>`;
   }
   if(e.type==='shape'){
@@ -432,9 +512,10 @@ function buildProps(){
   });
 }
 window.addEventListener('keydown',ev=>{
-  if((ev.key==='Delete'||ev.key==='Backspace') && sel() && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
-    doc.elements=doc.elements.filter(e=>e.id!==selId); selId=null; buildProps(); draw(); autosave();
-  }
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='z' && !typing){ ev.preventDefault(); ev.shiftKey?redo():undo(); }
+  else if((ev.ctrlKey||ev.metaKey) && ev.key.toLowerCase()==='y' && !typing){ ev.preventDefault(); redo(); }
+  else if((ev.key==='Delete'||ev.key==='Backspace') && sel() && !typing) deleteSel();
 });
 
 /* ===================== Size, preview, saving ===================== */
@@ -442,12 +523,44 @@ const pw=document.getElementById('pw'), ph=document.getElementById('ph');
 function syncSize(){ pw.value=doc.width; ph.value=doc.heightMm; }
 pw.onchange=()=>{ const w=Math.max(64,Math.round(Number(pw.value)/8)*8)||384; project.labels.forEach(l=>l.width=w); syncSize(); draw(); autosave(); };
 ph.oninput=()=>{ const v=Number(ph.value); if(v>=5){ doc.heightMm=v; draw(); autosave(); } };
-document.getElementById('btnPreview').onclick=function(){ preview=!preview; this.textContent='Preview: '+(preview?'on':'off'); draw(); };
+document.getElementById('btnPreview').onclick=function(){ preview=!preview; this.classList.toggle('primary',preview); draw(); };
 
 function store(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(_){ } }
 function load(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(_){ return d; } }
 let thumbTimer=null;
-function autosave(){ store('ss.project',project); clearTimeout(thumbTimer); thumbTimer=setTimeout(renderLabels,250); }
+let hist=[], histPos=-1, histTimer=null, restoring=false;
+function snapshot(){
+  if(restoring) return; const j=JSON.stringify(project);
+  if(hist[histPos]===j) return;
+  hist=hist.slice(0,histPos+1); hist.push(j); if(hist.length>80) hist.shift(); histPos=hist.length-1; updateEditBar();
+}
+function autosave(){
+  store('ss.project',project); clearTimeout(thumbTimer); thumbTimer=setTimeout(renderLabels,250);
+  clearTimeout(histTimer); histTimer=setTimeout(snapshot,350);
+}
+function restore(pos){
+  clearTimeout(histTimer); snapshot(); // keep anything typed just now
+  if(pos<0||pos>=hist.length) return;
+  histPos=pos; restoring=true;
+  const keepSel=selId; project=JSON.parse(hist[pos]);
+  doc=project.labels[Math.min(project.cur,project.labels.length-1)];
+  selId=doc.elements.some(e=>e.id===keepSel)?keepSel:null;
+  syncSize(); buildProps(); draw(); renderLabels(); store('ss.project',project);
+  restoring=false; updateEditBar();
+}
+function undo(){ clearTimeout(histTimer); snapshot(); restore(histPos-1); }
+function redo(){ restore(histPos+1); }
+function deleteSel(){ if(!sel()) return; doc.elements=doc.elements.filter(e=>e.id!==selId); selId=null; buildProps(); draw(); autosave(); }
+function dupSel(){ const e=sel(); if(!e) return; const c={...clone(e),id:uid(),x:e.x+12,y:e.y+12}; doc.elements.push(c); selId=c.id; buildProps(); draw(); autosave(); }
+function updateEditBar(){
+  const u=document.getElementById('btnUndo'); if(!u) return;
+  u.disabled=histPos<=0; document.getElementById('btnRedo').disabled=histPos>=hist.length-1;
+  document.getElementById('btnDel').disabled=!sel(); document.getElementById('btnDupEl').disabled=!sel();
+}
+document.getElementById('btnUndo').onclick=undo;
+document.getElementById('btnRedo').onclick=redo;
+document.getElementById('btnDel').onclick=deleteSel;
+document.getElementById('btnDupEl').onclick=dupSel;
 function savedDesigns(){ return load('ss.saved',{}); }
 function renderSaved(){
   const list=document.getElementById('savedList'), s=savedDesigns(), names=Object.keys(s).sort();
@@ -529,11 +642,12 @@ async function connectBle(){
     e.name='NoWritableCharacteristic'; e.message2='device="'+(dev.name||'?')+'" services seen: '+(found.join(',')||'none of the known ones'); throw e;
   }
   dev.addEventListener('gattserverdisconnected',()=>{ if(link){ link=null; setStatus('Printer disconnected'); document.getElementById('btnConnect').textContent='Connect printer'; } });
-  const noResp=ch.properties.writeWithoutResponse;
+  const withResp=!!ch.properties.write; // slower but nothing gets lost
+  const noResp=!withResp;
   const used=ch.service.uuid.slice(4,8)+'/'+ch.uuid.slice(4,8);
   return { kind:'Bluetooth LE '+used,
-    async write(bytes){ for(let i=0;i<bytes.length;i+=180){ const part=bytes.slice(i,i+180);
-      if(noResp) await ch.writeValueWithoutResponse(part); else await ch.writeValueWithResponse(part); await sleep(noResp?20:0); } },
+    async write(bytes){ const CH=noResp?100:180; for(let i=0;i<bytes.length;i+=CH){ const part=bytes.slice(i,i+CH);
+      if(noResp){ await ch.writeValueWithoutResponse(part); await sleep(25); } else await ch.writeValueWithResponse(part); } },
     async close(){ try{ gatt.disconnect(); }catch(_){ } } };
 }
 
@@ -547,23 +661,88 @@ document.getElementById('btnConnect').onclick=async()=>{
 };
 
 function u8(...a){ return new Uint8Array(a); }
-async function printJob(lab){
-  const {bits,bpr,H}=toBits(lab);
+function progress(f){ setStatus(`Printing ${printLabelText}… ${Math.round(100*f)}%`,true); }
+function langOf(){ return document.getElementById('lang').value; }
+async function printJob(lab, lang){
+  lang=lang||langOf();
+  const job=toBits(lab);
+  if(lang==='cat') return printCat(job);
+  if(lang==='escstar') return printEscStar(job);
+  return printGsv0(job);
+}
+/* Language A: receipt-printer raster (GS v 0), sent in small strips */
+async function printGsv0({bits,bpr,H}){
   await link.write(u8(0x1B,0x40)); await sleep(300);
   await link.write(u8(0x1D,0x49,0xF0,0x19)); await sleep(300);
-  const BAND=256; // send the picture in strips so the printer's memory never overflows
+  const BAND=24; // small strips so the printer's memory never overflows
   for(let y=0;y<H;y+=BAND){
     const rows=Math.min(BAND,H-y);
     const head=u8(0x1D,0x76,0x30,0x00, bpr&255, bpr>>8, rows&255, rows>>8);
     const body=bits.subarray(y*bpr,(y+rows)*bpr);
     const pkt=new Uint8Array(head.length+body.length); pkt.set(head); pkt.set(body,head.length);
-    await link.write(pkt); await sleep(60);
-    setStatus(`Printing ${printLabelText}… ${Math.round(100*(y+rows)/H)}%`,true);
+    await link.write(pkt); await sleep(40);
+    progress((y+rows)/H);
   }
   const n=Number(document.getElementById('feed').value)||0;
   if(n) await link.write(new Uint8Array(n).fill(0x0A));
   await sleep(800);
 }
+/* Language C: receipt-printer "bit image" lines (ESC *), 24 dots tall per line */
+async function printEscStar({bits,bpr,H,W}){
+  await link.write(u8(0x1B,0x40)); await sleep(300);
+  await link.write(u8(0x1B,0x33,24)); // line spacing = 24 dots
+  for(let y=0;y<H;y+=24){
+    const head=u8(0x1B,0x2A,33,W&255,W>>8), body=new Uint8Array(W*3);
+    for(let x=0;x<W;x++) for(let k=0;k<24;k++){
+      const yy=y+k; if(yy>=H) continue;
+      if(bits[yy*bpr+(x>>3)]&(0x80>>(x&7))) body[x*3+(k>>3)] |= 0x80>>(k&7);
+    }
+    const pkt=new Uint8Array(head.length+body.length+1); pkt.set(head); pkt.set(body,head.length); pkt[pkt.length-1]=0x0A;
+    await link.write(pkt); await sleep(30); progress(Math.min(1,(y+24)/H));
+  }
+  await link.write(u8(0x1B,0x32));
+  const n=Number(document.getElementById('feed').value)||0;
+  if(n) await link.write(new Uint8Array(n).fill(0x0A));
+  await sleep(800);
+}
+/* Language B: "cat printer" protocol (51 78 ... CRC FF), used by many cheap BLE mini printers */
+function crc8(d){ let c=0; for(const b of d){ c^=b; for(let i=0;i<8;i++) c=c&0x80?((c<<1)^7)&255:(c<<1)&255; } return c; }
+function catPkt(cmd,data){ data=Array.from(data); return u8(0x51,0x78,cmd,0x00,data.length&255,data.length>>8,...data,crc8(data),0xFF); }
+const REV=new Uint8Array(256).map((_,i)=>{ let r=0; for(let b=0;b<8;b++) if(i&(1<<b)) r|=0x80>>b; return r; });
+async function printCat({bits,bpr,H}){
+  const send=async(cmd,data)=>{ await link.write(catPkt(cmd,data)); await sleep(15); };
+  await send(0xA3,[0x00]);            // get status
+  await send(0xA4,[0x33]);            // quality
+  await send(0xA6,[0xAA,0x55,0x17,0x38,0x44,0x5F,0x5F,0x5F,0x44,0x38,0x2C]); // lattice start
+  await send(0xAF,[0xE0,0x2E]);       // energy (darkness)
+  await send(0xBE,[0x00]);            // image mode
+  await send(0xBD,[0x1E]);            // speed
+  for(let y=0;y<H;y++){
+    const row=Array.from(bits.subarray(y*bpr,(y+1)*bpr),b=>REV[b]); // this protocol wants the leftmost dot in the lowest bit
+    await link.write(catPkt(0xA2,row)); if(y%8===7){ await sleep(10); progress((y+1)/H); }
+  }
+  const n=Number(document.getElementById('feed').value)||0;
+  await send(0xBD,[0x19]);
+  await send(0xA1,[Math.min(255,n*12+16),0x00]); // feed paper
+  await send(0xA6,[0xAA,0x55,0x17,0,0,0,0,0,0,0,0x17]); // lattice end
+  await send(0xA3,[0x00]);
+  await sleep(800);
+}
+function testLabel(letter){
+  return {width:doc.width,heightMm:15,elements:[
+    {id:uid(),type:'frame',x:2,y:2,w:doc.width-4,h:116,style:'square',thick:4,radius:0},
+    {id:uid(),type:'text',x:10,y:10,w:doc.width-20,h:100,text:'TEST '+letter,font:'sans-serif',size:64,bold:true,italic:false,align:'center',fit:true}]};
+}
+async function runTest(lang,letter){
+  if(!link){ document.getElementById('btnConnect').click(); return; }
+  const btns=[...document.querySelectorAll('.printbtn')]; btns.forEach(b=>b.disabled=true);
+  try{ printLabelText='test '+letter; await printJob(testLabel(letter),lang); setStatus('Test '+letter+' sent. Connected ('+link.kind+')',true); }
+  catch(err){ setStatus('Print failed'); alertMsg(err); }
+  btns.forEach(b=>b.disabled=false);
+}
+document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const [lang,letter]=b.dataset.test.split(':'); runTest(lang,letter); });
+document.getElementById('lang').onchange=()=>store('ss.lang',langOf());
+try{ const l=load('ss.lang',null); if(l) document.getElementById('lang').value=l; }catch(_){ }
 let printLabelText='';
 async function runPrint(labels){
   if(!link){ document.getElementById('btnConnect').click(); return; }
@@ -621,8 +800,8 @@ diag();
 
 /* ===================== Start ===================== */
 project=asProject(load('ss.project',null)||load('ss.current',null));
-setCur(0); renderSaved();
-window.addEventListener('resize',draw);
+setCur(0); renderSaved(); sizeView(); draw(); snapshot();
+window.addEventListener('resize',()=>{ sizeView(); draw(); });
 </script>
 </body>
 </html>
