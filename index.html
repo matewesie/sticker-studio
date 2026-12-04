@@ -33,6 +33,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16p
 .editbar{position:sticky;top:58px;z-index:3;background:var(--panel);padding:4px 0;margin-bottom:8px}
 .editbar button{padding:8px 10px}
 button.danger{color:#b3261e}
+.quick{background:#eef4ff;border:1px solid #cfe0ff;border-radius:10px;padding:8px;margin-bottom:8px}
+.quick textarea{min-height:52px;font-size:16px;margin-bottom:6px}
 .zl{font-size:13px;color:var(--muted);min-width:42px;text-align:center;flex:0!important}
 .card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -88,6 +90,15 @@ h2{font-size:15px;margin:0 0 6px}
       <span id="zoomLbl" class="zl">100%</span>
       <button id="zoomIn" title="Zoom in">＋</button>
       <button id="btnPreview" title="Show exactly what the printer will print">👁</button>
+    </div>
+    <div id="quick" class="quick" hidden>
+      <textarea id="qText" rows="2" placeholder="Type your words here"></textarea>
+      <div class="row">
+        <button id="qSmaller" title="Smaller text">A−</button>
+        <button id="qBigger" title="Bigger text">A＋</button>
+        <button id="qBold"><b>B</b></button>
+        <button id="qMore">More options ↓</button>
+      </div>
     </div>
     <div class="stage" id="stage"><canvas id="view"></canvas></div>
     <p class="hint">Tap something to select it, drag to move, drag the blue corner to resize. When zoomed in, drag an empty spot to move around.</p>
@@ -439,6 +450,7 @@ function addEl(type){
   if(type==='shape') e={type,x:W/2-40,y:H/2-40,w:80,h:80,shape:'heart',filled:true,thick:4};
   if(type==='image'){ pickImage(); return; }
   e.id=uid(); doc.elements.push(e); selId=e.id; buildProps(); draw(); autosave();
+  if(type==='text'){ qText.focus(); qText.select(); }
 }
 const filePick=document.getElementById('filePick');
 function pickImage(){ filePick.value=''; filePick.click(); }
@@ -552,7 +564,20 @@ function undo(){ clearTimeout(histTimer); snapshot(); restore(histPos-1); }
 function redo(){ restore(histPos+1); }
 function deleteSel(){ if(!sel()) return; doc.elements=doc.elements.filter(e=>e.id!==selId); selId=null; buildProps(); draw(); autosave(); }
 function dupSel(){ const e=sel(); if(!e) return; const c={...clone(e),id:uid(),x:e.x+12,y:e.y+12}; doc.elements.push(c); selId=c.id; buildProps(); draw(); autosave(); }
+const qBox=document.getElementById('quick'), qText=document.getElementById('qText');
+function updateQuick(){
+  const e=sel(), show=!!(e&&e.type==='text'); qBox.hidden=!show;
+  if(show && document.activeElement!==qText) qText.value=e.text;
+  if(show) document.getElementById('qBold').classList.toggle('primary',!!e.bold);
+}
+qText.addEventListener('input',()=>{ const e=sel(); if(e&&e.type==='text'){ e.text=qText.value; draw(); autosave(); const t=props.querySelector('[data-k=text]'); if(t) t.value=e.text; } });
+function qSet(fn){ const e=sel(); if(e&&e.type==='text'){ fn(e); e.fit=false; buildProps(); draw(); autosave(); } }
+document.getElementById('qSmaller').onclick=()=>qSet(e=>e.size=Math.max(8,Math.round(e.size/1.15)));
+document.getElementById('qBigger').onclick=()=>qSet(e=>{ e.size=Math.min(300,Math.round(e.size*1.15)); });
+document.getElementById('qBold').onclick=()=>{ const e=sel(); if(e&&e.type==='text'){ e.bold=!e.bold; buildProps(); draw(); autosave(); } };
+document.getElementById('qMore').onclick=()=>document.querySelector('.c-props').scrollIntoView({behavior:'smooth'});
 function updateEditBar(){
+  updateQuick();
   const u=document.getElementById('btnUndo'); if(!u) return;
   u.disabled=histPos<=0; document.getElementById('btnRedo').disabled=histPos>=hist.length-1;
   document.getElementById('btnDel').disabled=!sel(); document.getElementById('btnDupEl').disabled=!sel();
