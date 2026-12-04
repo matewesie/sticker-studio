@@ -134,6 +134,13 @@ h2{font-size:15px;margin:0 0 6px}
       <div><label class="f">Blank feed after</label><input id="feed" type="number" min="0" max="20" value="4"></div>
     </div>
     <label class="check"><input type="checkbox" id="flip" checked> Turn upside down when printing</label>
+    <label class="f">Darkness</label>
+    <select id="dens">
+      <option value="20">Light</option>
+      <option value="25" selected>Medium</option>
+      <option value="30">Dark</option>
+      <option value="40">Extra dark</option>
+    </select>
     <label class="f">Printer language</label>
     <select id="lang">
       <option value="escpos">A: Receipt style</option>
@@ -621,10 +628,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let link=null; // {write(Uint8Array), close()}
 
 const BLE_CANDIDATES=[ // [service, writeCharacteristic] used by many cheap printers
+  ['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'], // YHK / WalkPrint printers
   ['0000ff00-0000-1000-8000-00805f9b34fb','0000ff02-0000-1000-8000-00805f9b34fb'],
   ['0000ae30-0000-1000-8000-00805f9b34fb','0000ae01-0000-1000-8000-00805f9b34fb'],
   ['000018f0-0000-1000-8000-00805f9b34fb','00002af1-0000-1000-8000-00805f9b34fb'],
-  ['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'],
   ['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
   ['0000fee7-0000-1000-8000-00805f9b34fb','0000fec7-0000-1000-8000-00805f9b34fb'],
   ['0000ffe0-0000-1000-8000-00805f9b34fb','0000ffe1-0000-1000-8000-00805f9b34fb'],
@@ -650,7 +657,9 @@ async function connectSerial(){
 }
 async function connectBle(){
   if(!navigator.bluetooth) throw new Error('This browser has no Bluetooth Low Energy support. Use Google Chrome.');
-  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:BLE_CANDIDATES.map(c=>c[0])});
+  const dev=await navigator.bluetooth.requestDevice({
+    filters:[{services:[BLE_CANDIDATES[0][0]]},{namePrefix:'YHK'},{namePrefix:'X6'}],
+    optionalServices:BLE_CANDIDATES.map(c=>c[0])});
   const gatt=await dev.gatt.connect();
   let ch=null;
   for(const [s,c] of BLE_CANDIDATES){
@@ -670,7 +679,7 @@ async function connectBle(){
   const withResp=!!ch.properties.write; // slower but nothing gets lost
   const noResp=!withResp;
   const used=ch.service.uuid.slice(4,8)+'/'+ch.uuid.slice(4,8);
-  return { kind:'Bluetooth LE '+used,
+  return { kind:'Bluetooth LE '+used, ble:true,
     async write(bytes){ const CH=noResp?100:180; for(let i=0;i<bytes.length;i+=CH){ const part=bytes.slice(i,i+CH);
       if(noResp){ await ch.writeValueWithoutResponse(part); await sleep(25); } else await ch.writeValueWithResponse(part); } },
     async close(){ try{ gatt.disconnect(); }catch(_){ } } };
@@ -697,16 +706,19 @@ async function printJob(lab, lang){
 }
 /* Language A: receipt-printer raster (GS v 0), sent in small strips */
 async function printGsv0({bits,bpr,H}){
-  await link.write(u8(0x1B,0x40)); await sleep(300);
-  await link.write(u8(0x1D,0x49,0xF0,0x19)); await sleep(300);
-  const BAND=24; // small strips so the printer's memory never overflows
+  const dens=Number(document.getElementById('dens').value)||25;
+  await link.write(u8(0x1D,0x49,0xF0,dens)); await sleep(80); // darkness
+  await link.write(u8(0x1B,0x40)); await sleep(80);           // reset
+  // Over Bluetooth LE these printers only print the FIRST row of each picture command,
+  // so we send one row per packet (with acknowledgement, so nothing is lost).
+  const BAND=link.ble?1:256;
   for(let y=0;y<H;y+=BAND){
     const rows=Math.min(BAND,H-y);
     const head=u8(0x1D,0x76,0x30,0x00, bpr&255, bpr>>8, rows&255, rows>>8);
     const body=bits.subarray(y*bpr,(y+rows)*bpr);
     const pkt=new Uint8Array(head.length+body.length); pkt.set(head); pkt.set(body,head.length);
-    await link.write(pkt); await sleep(40);
-    progress((y+rows)/H);
+    await link.write(pkt); if(!link.ble) await sleep(40);
+    if(y%8===0||y+rows>=H) progress((y+rows)/H);
   }
   const n=Number(document.getElementById('feed').value)||0;
   if(n) await link.write(new Uint8Array(n).fill(0x0A));
@@ -766,8 +778,10 @@ async function runTest(lang,letter){
   btns.forEach(b=>b.disabled=false);
 }
 document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const [lang,letter]=b.dataset.test.split(':'); runTest(lang,letter); });
-document.getElementById('lang').onchange=()=>store('ss.lang',langOf());
-try{ const l=load('ss.lang',null); if(l) document.getElementById('lang').value=l; }catch(_){ }
+document.getElementById('lang').onchange=()=>store('ss.lang2',langOf());
+document.getElementById('dens').onchange=()=>store('ss.dens',document.getElementById('dens').value);
+try{ const d=load('ss.dens',null); if(d) document.getElementById('dens').value=d; }catch(_){ }
+try{ const l=load('ss.lang2',null); if(l) document.getElementById('lang').value=l; }catch(_){ }
 let printLabelText='';
 async function runPrint(labels){
   if(!link){ document.getElementById('btnConnect').click(); return; }
