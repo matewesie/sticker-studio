@@ -35,6 +35,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16p
 button.danger{color:#b3261e}
 .quick{background:#eef4ff;border:1px solid #cfe0ff;border-radius:10px;padding:8px;margin-bottom:8px}
 .quick textarea{min-height:52px;font-size:16px;margin-bottom:6px}
+.sizebar{background:#faf8f4;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:12px}
+.sizebar select{margin-top:4px}
+.sizeinputs{align-items:flex-end}.sizeinputs .x{flex:0;padding-bottom:10px;color:var(--muted)}
 .zl{font-size:13px;color:var(--muted);min-width:42px;text-align:center;flex:0!important}
 .card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -74,6 +77,17 @@ h2{font-size:15px;margin:0 0 6px}
 <div id="msg" class="msg" hidden></div>
 <main>
   <section class="card c-design">
+    <div class="sizebar">
+      <h2>Sticker size</h2>
+      <select id="sizePreset"></select>
+      <div class="row sizeinputs">
+        <div><label class="f">Width (mm)</label><input id="sw" type="number" min="10" max="58" inputmode="decimal"></div>
+        <span class="x">×</span>
+        <div><label class="f">Length (mm)</label><input id="sh" type="number" min="5" max="300" inputmode="decimal"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="sizeAll" checked> Use this size for all stickers</label>
+      <p class="hint" id="sizeHint"></p>
+    </div>
     <div class="toolbar">
       <button data-add="text">＋ Text</button>
       <button data-add="frame">＋ Frame</button>
@@ -121,13 +135,6 @@ h2{font-size:15px;margin:0 0 6px}
   <aside class="card c-props"><div id="props"></div></aside>
 
   <aside class="card c-settings">
-    <h2>Sticker size</h2>
-    <div class="row">
-      <div><label class="f">Width (dots)</label><input id="pw" type="number" min="64" max="832" step="8"></div>
-      <div><label class="f">Length (mm)</label><input id="ph" type="number" min="5" max="300"></div>
-    </div>
-    <p class="hint">Most of these printers are 384 dots wide (about 48 mm print area, 8 dots per mm).</p>
-    <div class="sep"></div>
     <h2>Printer settings</h2>
     <div class="row">
       <div><label class="f">Copies of each</label><input id="copies" type="number" min="1" max="20" value="1"></div>
@@ -141,24 +148,14 @@ h2{font-size:15px;margin:0 0 6px}
       <option value="30">Dark</option>
       <option value="40">Extra dark</option>
     </select>
-    <label class="f">Printer language</label>
-    <select id="lang">
-      <option value="escpos">A: Receipt style</option>
-      <option value="cat">B: Mini printer style</option>
-      <option value="escstar">C: Receipt style, line by line</option>
-    </select>
-    <p class="hint">Not sure which? Connect, then try each test. Keep the one that prints.</p>
-    <div class="row">
-      <button class="printbtn" data-test="escpos:A">Test A</button>
-      <button class="printbtn" data-test="cat:B">Test B</button>
-      <button class="printbtn" data-test="escstar:C">Test C</button>
-    </div>
-    <label class="f">Connection type</label>
-    <p class="hint" id="diag"></p>
-    <select id="conn">
-      <option value="ble">Bluetooth Low Energy</option>
-      <option value="serial">Classic Bluetooth</option>
-    </select>
+    <details style="margin-top:10px"><summary class="hint">Advanced</summary>
+      <label class="f">Connection type</label>
+      <select id="conn">
+        <option value="ble">Bluetooth Low Energy (works with the X6)</option>
+        <option value="serial">Classic Bluetooth</option>
+      </select>
+      <p class="hint" id="diag"></p>
+    </details>
     <div class="sep"></div>
     <h2>My designs</h2>
     <div class="row">
@@ -185,7 +182,7 @@ let preview = false;
 const imgCache = new Map(); // src -> HTMLImageElement
 
 function defaultDoc(){
-  return { width:384, heightMm:30, elements:[
+  return { width:384, widthMm:50, heightMm:30, elements:[
     {id:uid(), type:'frame', x:6, y:6, w:372, h:228, style:'rounded', thick:4, radius:24},
     {id:uid(), type:'text', x:20, y:40, w:344, h:160, text:'Hello!\nTap to edit me', font:'sans-serif', size:56, bold:true, italic:false, align:'center', fit:true},
   ]};
@@ -193,7 +190,7 @@ function defaultDoc(){
 function uid(){ return Math.random().toString(36).slice(2,9); }
 function heightPx(l){ return Math.max(16, Math.round((l||doc).heightMm*DOTS_PER_MM)); }
 function setCur(i){ project.cur=Math.max(0,Math.min(i,project.labels.length-1)); doc=project.labels[project.cur]; selId=null; syncSize(); buildProps(); draw(); renderLabels(); }
-function blankLabel(){ return {width:doc.width,heightMm:doc.heightMm,elements:[]}; }
+function blankLabel(){ return {width:doc.width,widthMm:labWidthMm(doc),heightMm:doc.heightMm,elements:[]}; }
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
 function sel(){ return doc.elements.find(e=>e.id===selId); }
 
@@ -377,13 +374,15 @@ function toBits(lab){
   lab=lab||doc; const W=lab.width, H=heightPx(lab);
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
   const c=cv.getContext('2d'); renderLabel(c,lab);
-  const px=c.getImageData(0,0,W,H).data, bpr=Math.ceil(W/8), out=new Uint8Array(bpr*H);
+  const px=c.getImageData(0,0,W,H).data;
+  const HEAD=384, PW=Math.max(HEAD,W), off=Math.floor((PW-W)/2); // centre narrower stickers on the print head
+  const bpr=PW/8, out=new Uint8Array(bpr*H);
   const flip=document.getElementById('flip').checked;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     const sx=flip?W-1-x:x, sy=flip?H-1-y:y, i=(sy*W+sx)*4;
-    if(px[i]<128) out[y*bpr+(x>>3)] |= 0x80>>(x&7);
+    if(px[i]<128){ const X=x+off; out[y*bpr+(X>>3)] |= 0x80>>(X&7); }
   }
-  return {bits:out,bpr,H,W};
+  return {bits:out,bpr,H,W:PW};
 }
 
 let zoom=1;
@@ -538,10 +537,31 @@ window.addEventListener('keydown',ev=>{
 });
 
 /* ===================== Size, preview, saving ===================== */
-const pw=document.getElementById('pw'), ph=document.getElementById('ph');
-function syncSize(){ pw.value=doc.width; ph.value=doc.heightMm; }
-pw.onchange=()=>{ const w=Math.max(64,Math.round(Number(pw.value)/8)*8)||384; project.labels.forEach(l=>l.width=w); syncSize(); draw(); autosave(); };
-ph.oninput=()=>{ const v=Number(ph.value); if(v>=5){ doc.heightMm=v; draw(); autosave(); } };
+const PRESETS=[[50,30],[40,30],[50,50],[57,40],[40,20],[30,20],[30,15],[25,15],[15,40]];
+const sw=document.getElementById('sw'), sh=document.getElementById('sh'), sp=document.getElementById('sizePreset');
+sp.innerHTML=PRESETS.map(([w,h])=>`<option value="${w}x${h}">${w} × ${h} mm</option>`).join('')+'<option value="custom">Custom size…</option>';
+function labWidthMm(l){ return l.widthMm || l.width/DOTS_PER_MM; }
+function syncSize(){
+  const w=labWidthMm(doc), h=doc.heightMm; sw.value=w; sh.value=h;
+  const key=w+'x'+h; sp.value=[...sp.options].some(o=>o.value===key)?key:'custom';
+  document.getElementById('sizeHint').textContent = w>48 ? 'The printer can only print 48 mm across, so the edges of wider stickers stay blank.' : '';
+}
+function resizeLabel(l,wMm,hMm){
+  const oldW=l.width, oldH=heightPx(l);
+  l.widthMm=wMm; l.width=Math.round(Math.min(48,wMm)*DOTS_PER_MM/8)*8; l.heightMm=hMm;
+  const fx=l.width/oldW, fy=heightPx(l)/oldH, f=Math.min(fx,fy);
+  if(fx===1&&fy===1) return;
+  l.elements.forEach(e=>{ e.x=Math.round(e.x*fx); e.w=Math.round(e.w*fx); e.y=Math.round(e.y*fy); e.h=Math.round(e.h*fy);
+    if(e.size) e.size=Math.max(8,Math.round(e.size*f)); if(e.thick) e.thick=Math.max(1,Math.round(e.thick*Math.max(f,0.5))); if(e.radius) e.radius=Math.round(e.radius*f); });
+}
+function applySize(wMm,hMm){
+  wMm=Math.max(10,Math.min(58,wMm)); hMm=Math.max(5,Math.min(300,hMm));
+  const targets=document.getElementById('sizeAll').checked?project.labels:[doc];
+  targets.forEach(l=>resizeLabel(l,wMm,hMm));
+  syncSize(); sizeView(); draw(); autosave();
+}
+sp.onchange=()=>{ if(sp.value==='custom'){ sw.focus(); return; } const [w,h]=sp.value.split('x').map(Number); applySize(w,h); };
+sw.onchange=sh.onchange=()=>{ const w=Number(sw.value), h=Number(sh.value); if(w>0&&h>0) applySize(w,h); };
 document.getElementById('btnPreview').onclick=function(){ preview=!preview; this.classList.toggle('primary',preview); draw(); };
 
 function store(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(_){ } }
@@ -696,7 +716,7 @@ document.getElementById('btnConnect').onclick=async()=>{
 
 function u8(...a){ return new Uint8Array(a); }
 function progress(f){ setStatus(`Printing ${printLabelText}… ${Math.round(100*f)}%`,true); }
-function langOf(){ return document.getElementById('lang').value; }
+function langOf(){ return 'escpos'; } // the X6 uses receipt-style commands
 async function printJob(lab, lang){
   lang=lang||langOf();
   const job=toBits(lab);
@@ -777,11 +797,8 @@ async function runTest(lang,letter){
   catch(err){ setStatus('Print failed'); alertMsg(err); }
   btns.forEach(b=>b.disabled=false);
 }
-document.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ const [lang,letter]=b.dataset.test.split(':'); runTest(lang,letter); });
-document.getElementById('lang').onchange=()=>store('ss.lang2',langOf());
 document.getElementById('dens').onchange=()=>store('ss.dens',document.getElementById('dens').value);
 try{ const d=load('ss.dens',null); if(d) document.getElementById('dens').value=d; }catch(_){ }
-try{ const l=load('ss.lang2',null); if(l) document.getElementById('lang').value=l; }catch(_){ }
 let printLabelText='';
 async function runPrint(labels){
   if(!link){ document.getElementById('btnConnect').click(); return; }
