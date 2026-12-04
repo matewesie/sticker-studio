@@ -39,6 +39,11 @@ h2{font-size:15px;margin:0 0 6px}
 .saved{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto}
 .saved div{display:flex;gap:6px}
 .saved div button:first-child{flex:1;text-align:left}
+.labs{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;background:#ece9e3;border-radius:10px;max-height:520px;overflow:auto}
+.lab{position:relative;cursor:pointer;width:100%;max-width:300px;line-height:0}
+.lab canvas{width:100%;background:#fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.18);outline:3px solid transparent;outline-offset:2px}
+.lab.cur canvas{outline-color:var(--sel)}
+.lab .num{position:absolute;left:-6px;top:-6px;background:var(--ink);color:#fff;font-size:11px;line-height:18px;min-width:18px;text-align:center;border-radius:9px;padding:0 4px;z-index:1}
 </style>
 </head>
 <body>
@@ -46,7 +51,8 @@ h2{font-size:15px;margin:0 0 6px}
   <h1>🖨️ Sticker Studio</h1>
   <span id="status" class="status">Printer not connected</span>
   <button id="btnConnect">Connect printer</button>
-  <button id="btnPrint" class="primary">Print</button>
+  <button id="btnPrint" class="printbtn">Print this one</button>
+  <button id="btnPrintAll" class="primary printbtn">Print all (<span id="labelCount">1</span>)</button>
 </header>
 
 <main>
@@ -61,6 +67,18 @@ h2{font-size:15px;margin:0 0 6px}
     </div>
     <div class="stage"><canvas id="view"></canvas></div>
     <p class="hint">Tap something to select it, drag to move, drag the blue corner to resize.</p>
+    <div class="sep"></div>
+    <h2>All stickers</h2>
+    <p class="hint">Each one prints as its own sticker, top to bottom. Tap one to edit it.</p>
+    <div class="toolbar">
+      <button data-lab="add">＋ New sticker</button>
+      <button data-lab="dup">Duplicate</button>
+      <button data-lab="up">▲</button>
+      <button data-lab="down">▼</button>
+      <button data-lab="del" style="color:#b3261e">Delete</button>
+    </div>
+    <div id="labelList" class="labs"></div>
+    <button id="btnPrintAll2" class="primary printbtn" style="width:100%;margin-top:12px">Print all stickers</button>
   </section>
 
   <aside class="card">
@@ -75,7 +93,7 @@ h2{font-size:15px;margin:0 0 6px}
     <div class="sep"></div>
     <h2>Printer settings</h2>
     <div class="row">
-      <div><label class="f">Copies</label><input id="copies" type="number" min="1" max="20" value="1"></div>
+      <div><label class="f">Copies of each</label><input id="copies" type="number" min="1" max="20" value="1"></div>
       <div><label class="f">Blank feed after</label><input id="feed" type="number" min="0" max="20" value="4"></div>
     </div>
     <label class="check"><input type="checkbox" id="flip" checked> Turn upside down when printing</label>
@@ -103,7 +121,8 @@ h2{font-size:15px;margin:0 0 6px}
 'use strict';
 /* ===================== State ===================== */
 const DOTS_PER_MM = 8; // 203 dpi
-let doc = defaultDoc();
+let project = {labels:[defaultDoc()], cur:0};
+let doc = project.labels[0];
 let selId = null;
 let preview = false;
 const imgCache = new Map(); // src -> HTMLImageElement
@@ -115,7 +134,10 @@ function defaultDoc(){
   ]};
 }
 function uid(){ return Math.random().toString(36).slice(2,9); }
-function heightPx(){ return Math.max(16, Math.round(doc.heightMm*DOTS_PER_MM)); }
+function heightPx(l){ return Math.max(16, Math.round((l||doc).heightMm*DOTS_PER_MM)); }
+function setCur(i){ project.cur=Math.max(0,Math.min(i,project.labels.length-1)); doc=project.labels[project.cur]; selId=null; syncSize(); buildProps(); draw(); renderLabels(); }
+function blankLabel(){ return {width:doc.width,heightMm:doc.heightMm,elements:[]}; }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
 function sel(){ return doc.elements.find(e=>e.id===selId); }
 
 /* ===================== Rendering ===================== */
@@ -254,10 +276,10 @@ function ditheredImage(e){
   ditherCache.set(key,cv); return cv;
 }
 
-function renderLabel(c){
-  const W=doc.width, H=heightPx();
+function renderLabel(c,lab){
+  lab=lab||doc; const W=lab.width, H=heightPx(lab);
   c.save(); c.fillStyle='#fff'; c.fillRect(0,0,W,H);
-  for(const e of doc.elements){
+  for(const e of lab.elements){
     c.save();
     if(e.type==='frame') drawFrame(c,e);
     else if(e.type==='text') drawText(c,e);
@@ -269,10 +291,10 @@ function renderLabel(c){
 }
 
 /* Turn the design into 1-bit rows (1 = black) */
-function toBits(){
-  const W=doc.width, H=heightPx();
+function toBits(lab){
+  lab=lab||doc; const W=lab.width, H=heightPx(lab);
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
-  const c=cv.getContext('2d'); renderLabel(c);
+  const c=cv.getContext('2d'); renderLabel(c,lab);
   const px=c.getImageData(0,0,W,H).data, bpr=Math.ceil(W/8), out=new Uint8Array(bpr*H);
   const flip=document.getElementById('flip').checked;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
@@ -414,29 +436,30 @@ window.addEventListener('keydown',ev=>{
 /* ===================== Size, preview, saving ===================== */
 const pw=document.getElementById('pw'), ph=document.getElementById('ph');
 function syncSize(){ pw.value=doc.width; ph.value=doc.heightMm; }
-pw.onchange=()=>{ doc.width=Math.max(64,Math.round(Number(pw.value)/8)*8)||384; syncSize(); draw(); autosave(); };
+pw.onchange=()=>{ const w=Math.max(64,Math.round(Number(pw.value)/8)*8)||384; project.labels.forEach(l=>l.width=w); syncSize(); draw(); autosave(); };
 ph.oninput=()=>{ const v=Number(ph.value); if(v>=5){ doc.heightMm=v; draw(); autosave(); } };
 document.getElementById('btnPreview').onclick=function(){ preview=!preview; this.textContent='Preview: '+(preview?'on':'off'); draw(); };
 
 function store(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(_){ } }
 function load(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(_){ return d; } }
-function autosave(){ store('ss.current',doc); }
+let thumbTimer=null;
+function autosave(){ store('ss.project',project); clearTimeout(thumbTimer); thumbTimer=setTimeout(renderLabels,250); }
 function savedDesigns(){ return load('ss.saved',{}); }
 function renderSaved(){
   const list=document.getElementById('savedList'), s=savedDesigns(), names=Object.keys(s).sort();
   list.innerHTML = names.length? '' : '<span class="hint">No saved designs yet.</span>';
   names.forEach(n=>{
     const d=document.createElement('div');
-    const o=document.createElement('button'); o.textContent=n; o.onclick=()=>{ doc=JSON.parse(JSON.stringify(s[n])); selId=null; syncSize(); buildProps(); draw(); autosave(); document.getElementById('saveName').value=n; };
+    const o=document.createElement('button'); o.textContent=n; o.onclick=()=>{ project=asProject(clone(s[n])); setCur(0); autosave(); document.getElementById('saveName').value=n; };
     const x=document.createElement('button'); x.textContent='✕'; x.title='Remove'; x.onclick=()=>{ const all=savedDesigns(); delete all[n]; store('ss.saved',all); renderSaved(); };
     d.append(o,x); list.append(d);
   });
 }
 document.getElementById('btnSave').onclick=()=>{
   const n=document.getElementById('saveName').value.trim()||('Sticker '+new Date().toLocaleString());
-  const all=savedDesigns(); all[n]=doc; store('ss.saved',all); renderSaved();
+  const all=savedDesigns(); all[n]=project; store('ss.saved',all); renderSaved();
 };
-document.getElementById('btnNew').onclick=()=>{ doc={width:doc.width,heightMm:doc.heightMm,elements:[]}; selId=null; buildProps(); draw(); autosave(); };
+document.getElementById('btnNew').onclick=()=>{ project={labels:[blankLabel()],cur:0}; setCur(0); autosave(); };
 document.getElementById('btnPng').onclick=()=>{
   const cv=document.createElement('canvas'); cv.width=doc.width; cv.height=heightPx(); renderLabel(cv.getContext('2d'));
   const a=document.createElement('a'); a.download='sticker.png'; a.href=cv.toDataURL('image/png'); a.click();
@@ -506,8 +529,8 @@ document.getElementById('btnConnect').onclick=async()=>{
 };
 
 function u8(...a){ return new Uint8Array(a); }
-async function printJob(){
-  const {bits,bpr,H}=toBits();
+async function printJob(lab){
+  const {bits,bpr,H}=toBits(lab);
   await link.write(u8(0x1B,0x40)); await sleep(300);
   await link.write(u8(0x1D,0x49,0xF0,0x19)); await sleep(300);
   const BAND=256; // send the picture in strips so the printer's memory never overflows
@@ -517,27 +540,59 @@ async function printJob(){
     const body=bits.subarray(y*bpr,(y+rows)*bpr);
     const pkt=new Uint8Array(head.length+body.length); pkt.set(head); pkt.set(body,head.length);
     await link.write(pkt); await sleep(60);
-    setStatus(`Printing… ${Math.round(100*(y+rows)/H)}%`,true);
+    setStatus(`Printing ${printLabelText}… ${Math.round(100*(y+rows)/H)}%`,true);
   }
   const n=Number(document.getElementById('feed').value)||0;
   if(n) await link.write(new Uint8Array(n).fill(0x0A));
   await sleep(800);
 }
-document.getElementById('btnPrint').onclick=async()=>{
+let printLabelText='';
+async function runPrint(labels){
   if(!link){ document.getElementById('btnConnect').click(); return; }
-  const btn=document.getElementById('btnPrint'); btn.disabled=true;
+  const btns=[...document.querySelectorAll('.printbtn')]; btns.forEach(b=>b.disabled=true);
   try{
     const copies=Math.max(1,Number(document.getElementById('copies').value)||1);
-    for(let i=0;i<copies;i++) await printJob();
+    const total=labels.length*copies; let n=0;
+    for(const lab of labels) for(let i=0;i<copies;i++){ n++; printLabelText = total>1?`sticker ${n} of ${total}`:'sticker'; await printJob(lab); }
     setStatus('Done! Connected ('+link.kind+')',true);
   }catch(err){ setStatus('Print failed'); alertMsg(err); }
-  btn.disabled=false;
-};
+  btns.forEach(b=>b.disabled=false);
+}
+document.getElementById('btnPrint').onclick=()=>runPrint([doc]);
+document.getElementById('btnPrintAll').onclick=()=>runPrint(project.labels);
+document.getElementById('btnPrintAll2').onclick=()=>runPrint(project.labels);
+/* ===================== Label list ===================== */
+function renderLabels(){
+  const box=document.getElementById('labelList'); box.innerHTML='';
+  document.getElementById('labelCount').textContent=project.labels.length;
+  project.labels.forEach((lab,i)=>{
+    const item=document.createElement('div'); item.className='lab'+(i===project.cur?' cur':'');
+    const cv=document.createElement('canvas'); cv.width=lab.width; cv.height=heightPx(lab); renderLabel(cv.getContext('2d'),lab);
+    const num=document.createElement('span'); num.className='num'; num.textContent=i+1;
+    item.append(num,cv); item.onclick=()=>setCur(i); box.append(item);
+  });
+}
+function labelAct(a){
+  const L=project.labels, i=project.cur;
+  if(a==='add'){ L.splice(i+1,0,blankLabel()); setCur(i+1); }
+  if(a==='dup'){ const c=clone(doc); c.elements.forEach(e=>e.id=uid()); L.splice(i+1,0,c); setCur(i+1); }
+  if(a==='del'){ if(L.length===1){ L[0]=blankLabel(); setCur(0); } else { L.splice(i,1); setCur(Math.min(i,L.length-1)); } }
+  if(a==='up' && i>0){ [L[i-1],L[i]]=[L[i],L[i-1]]; setCur(i-1); }
+  if(a==='down' && i<L.length-1){ [L[i+1],L[i]]=[L[i],L[i+1]]; setCur(i+1); }
+  autosave();
+}
+document.querySelectorAll('[data-lab]').forEach(b=>b.onclick=()=>labelAct(b.dataset.lab));
+function asProject(o){ // accept old single-sticker saves too
+  if(o && Array.isArray(o.labels) && o.labels.length) return {labels:o.labels, cur:0};
+  if(o && o.elements) return {labels:[o], cur:0};
+  return {labels:[defaultDoc()], cur:0};
+}
+
 function alertMsg(err){ console.error(err); setStatus(String(err.message||err)); }
 
 /* ===================== Start ===================== */
-const saved=load('ss.current',null); if(saved&&saved.elements) doc=saved;
-syncSize(); buildProps(); renderSaved(); draw();
+project=asProject(load('ss.project',null)||load('ss.current',null));
+setCur(0); renderSaved();
 window.addEventListener('resize',draw);
 </script>
 </body>
