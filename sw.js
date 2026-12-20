@@ -1,5 +1,5 @@
 /* Sticker Studio offline support: keeps a copy of the whole app on the device. */
-const VERSION='ss-v2.0.0';
+const VERSION='ss-v2.1.0';
 const FILES=['./','index.html','styles.css','app.js','printer.js','manifest.webmanifest','lib/qrcode.js','lib/jsbarcode.code128.min.js',
   'icons/icon.svg','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png',
   'fonts/plus-jakarta-sans-latin-400-normal.woff2','fonts/plus-jakarta-sans-latin-600-normal.woff2','fonts/plus-jakarta-sans-latin-700-normal.woff2',

@@ -70,7 +70,9 @@ const FONTS=[
   ['Playfair Display','Elegant'],['Pacifico','Retro script'],['Caveat','Handwritten'],['Permanent Marker','Marker'],['Roboto Mono','Typewriter'],
 ];
 const FRAME_STYLES=[['square','Square'],['rounded','Rounded'],['double','Double'],['thick-thin','Thick & thin'],['dashed','Dashed'],['dotted','Dots'],['stitched','Stitched'],
-  ['scallop','Scalloped'],['wavy','Wavy'],['corners','Fancy corners'],['ticket','Ticket'],['banner','Banner'],['hearts','Hearts'],['stars','Stars'],['circle','Circle'],['badge','Badge']];
+  ['scallop','Scalloped'],['wavy','Wavy'],['corners','Fancy corners'],['ticket','Ticket'],['banner','Banner'],['hearts','Hearts'],['stars','Stars'],['circle','Circle'],['badge','Badge'],
+  ['xmas-lights','Fairy lights'],['candy-cane','Candy cane'],['holly','Holly'],['snowflakes','Snowflakes'],['xmas-trees','Christmas trees'],
+  ['baubles','Baubles'],['gift-bow','Gift bow'],['snowy','Snow & icicles'],['bells','Bells'],['garland','Pine garland']];
 const SHAPES=[['rect','Square'],['rounded','Rounded'],['circle','Circle'],['triangle','Triangle'],['diamond','Diamond'],['star','Star'],['heart','Heart'],
   ['hexagon','Hexagon'],['arrow','Arrow'],['speech','Speech'],['burst','Burst'],['line','Line']];
 const EMOJI={
@@ -219,8 +221,132 @@ function drawFrame(c,e,w,h){
     case 'hearts': case 'stars': { const sz=Math.max(8,t*3); perimeterPoints(x+sz/2,y+sz/2,W-sz,H-sz,sz*1.5).forEach(p=>{ c.beginPath(); if(e.style==='hearts') heartPath(c,p[0]-sz/2,p[1]-sz/2,sz,sz); else starPath(c,p[0],p[1],sz/2,sz/2); c.fill(); }); break; }
     case 'circle': { c.beginPath(); c.ellipse(w/2,h/2,W/2,H/2,0,0,7); c.stroke(); const g=t*2.2; c.lineWidth=Math.max(1,t/2); c.beginPath(); c.ellipse(w/2,h/2,Math.max(1,W/2-g),Math.max(1,H/2-g),0,0,7); c.stroke(); break; }
     case 'badge': { c.beginPath(); starPath(c,w/2,h/2,W/2,H/2,18,.88); c.stroke(); break; }
+    default: if(XMAS[e.style]) XMAS[e.style](c,e,w,h,t,col);
   }
 }
+
+/* ---------- Christmas frames (bold shapes that print well in black and white) ---------- */
+function edgePoints(x,y,W,H,step){ // points along each side, with the angle pointing into the sticker
+  const out=[], nx=Math.max(1,Math.round(W/step)), ny=Math.max(1,Math.round(H/step));
+  for(let i=0;i<=nx;i++){ out.push({x:x+W*i/nx,y:y,a:Math.PI/2,side:'t',i,n:nx}); out.push({x:x+W*i/nx,y:y+H,a:-Math.PI/2,side:'b',i,n:nx}); }
+  for(let i=1;i<ny;i++){ out.push({x:x,y:y+H*i/ny,a:0,side:'l',i,n:ny}); out.push({x:x+W,y:y+H*i/ny,a:Math.PI,side:'r',i,n:ny}); }
+  return out;
+}
+function snowflake(c,cx,cy,r,lw){
+  c.save(); c.translate(cx,cy); c.lineWidth=lw; c.lineCap='round';
+  for(let k=0;k<6;k++){ c.beginPath(); c.moveTo(0,0); c.lineTo(0,-r); c.moveTo(0,-r*.55); c.lineTo(-r*.28,-r*.8); c.moveTo(0,-r*.55); c.lineTo(r*.28,-r*.8); c.stroke(); c.rotate(Math.PI/3); }
+  c.restore();
+}
+function treeShape(c,cx,base,s){ // filled tree standing on "base", pointing up, total height s
+  c.beginPath(); const w=s*.7;
+  c.moveTo(cx,base-s); c.lineTo(cx+w*.32,base-s*.62); c.lineTo(cx+w*.18,base-s*.62); c.lineTo(cx+w*.42,base-s*.3); c.lineTo(cx+w*.24,base-s*.3); c.lineTo(cx+w*.5,base-s*.14);
+  c.lineTo(cx-w*.5,base-s*.14); c.lineTo(cx-w*.24,base-s*.3); c.lineTo(cx-w*.42,base-s*.3); c.lineTo(cx-w*.18,base-s*.62); c.lineTo(cx-w*.32,base-s*.62); c.closePath(); c.fill();
+  c.fillRect(cx-s*.06,base-s*.15,s*.12,s*.15);
+}
+function hollyLeaf(c,x,y,len,ang){
+  c.save(); c.translate(x,y); c.rotate(ang); c.beginPath(); c.moveTo(0,0);
+  const n=3, wd=len*.32;
+  for(let i=1;i<=n;i++){ const px=len*i/(n+.4); c.quadraticCurveTo(px-len/(n*2.2),-wd*.35,px,-wd*(i===n?.5:1)); }
+  c.lineTo(len,0);
+  for(let i=n;i>=1;i--){ const px=len*i/(n+.4); c.lineTo(px,wd*(i===n?.5:1)); c.quadraticCurveTo(px-len/(n*2.2),wd*.35,i===1?0:len*(i-1)/(n+.4),i===1?0:wd); }
+  c.closePath(); c.fill();
+  c.strokeStyle='#fff'; c.lineWidth=Math.max(1,len*.04); c.beginPath(); c.moveTo(len*.08,0); c.lineTo(len*.85,0); c.stroke(); c.restore();
+}
+function berry(c,x,y,r,col){ c.fillStyle=col; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); c.fillStyle=col==='#000'?'#fff':'#000'; c.beginPath(); c.arc(x-r*.35,y-r*.35,r*.28,0,7); c.fill(); c.fillStyle=col; }
+function hollyCluster(c,x,y,s,ang,col){ c.fillStyle=col; hollyLeaf(c,x,y,s,ang-0.5); hollyLeaf(c,x,y,s,ang+0.5); berry(c,x+Math.cos(ang)*s*.05,y+Math.sin(ang)*s*.05,s*.13,col); berry(c,x+Math.cos(ang+1.3)*s*.2,y+Math.sin(ang+1.3)*s*.2,s*.11,col); berry(c,x+Math.cos(ang-1.3)*s*.2,y+Math.sin(ang-1.3)*s*.2,s*.11,col); }
+function bauble(c,x,y,r,style,col){
+  c.fillStyle=col; c.strokeStyle=col; c.fillRect(x-r*.3,y-r*1.22,r*.6,r*.32);
+  c.beginPath(); c.arc(x,y,r,0,7);
+  if(style===0){ c.fill(); c.fillStyle=col==='#000'?'#fff':'#000'; c.fillRect(x-r,y-r*.16,r*2,r*.32); c.beginPath(); c.arc(x-r*.4,y-r*.45,r*.16,0,7); c.fill(); c.fillStyle=col; }
+  else if(style===1){ c.lineWidth=Math.max(1,r*.18); c.stroke(); c.beginPath(); c.arc(x,y,r*.42,0,7); c.fill(); }
+  else { c.lineWidth=Math.max(1,r*.18); c.stroke(); c.lineWidth=Math.max(1,r*.12); for(const dy of [-.35,.35]){ c.beginPath(); c.moveTo(x-r*.9,y+dy*r); c.lineTo(x+r*.9,y+dy*r); c.stroke(); } }
+}
+function bellShape(c,x,y,s,tilt,col){
+  c.save(); c.translate(x,y); c.rotate(tilt); c.fillStyle=col;
+  c.beginPath(); c.moveTo(-s*.08,-s*.5); c.bezierCurveTo(-s*.38,-s*.48,-s*.3,s*.05,-s*.48,s*.32); c.lineTo(s*.48,s*.32); c.bezierCurveTo(s*.3,s*.05,s*.38,-s*.48,s*.08,-s*.5); c.closePath(); c.fill();
+  c.beginPath(); c.arc(0,s*.4,s*.11,0,7); c.fill(); c.beginPath(); c.arc(0,-s*.55,s*.08,0,7); c.fill();
+  c.fillStyle=col==='#000'?'#fff':'#000'; c.beginPath(); c.ellipse(-s*.16,-s*.14,s*.05,s*.16,0.3,0,7); c.fill(); c.restore();
+}
+function bowShape(c,x,y,s,col){
+  c.save(); c.translate(x,y); c.fillStyle='#fff'; c.strokeStyle=col; c.lineWidth=Math.max(2,s*.09); c.lineJoin='round';
+  for(const sg of [-1,1]){ c.beginPath(); c.moveTo(0,0); c.bezierCurveTo(sg*s*.55,-s*.55,sg*s*.95,-s*.15,sg*s*.75,s*.12); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(sg*s*.08,s*.05); c.lineTo(sg*s*.42,s*.62); c.lineTo(sg*s*.24,s*.56); c.lineTo(sg*s*.18,s*.72); c.lineTo(sg*s*.02,s*.12); c.closePath(); c.fill(); c.stroke(); }
+  c.fillStyle=col; c.beginPath(); c.ellipse(0,s*.02,s*.16,s*.13,0,0,7); c.fill(); c.restore();
+}
+const XMAS={
+  'xmas-lights'(c,e,w,h,t,col){
+    const u=Math.max(10,Math.min(w,h)/8), m=u*.55;
+    c.lineWidth=Math.max(1,t*.5); roundRect(c,m,m,w-2*m,h-2*m,u*.6); c.stroke();
+    edgePoints(m,m,w-2*m,h-2*m,u*1.45).forEach((p,k)=>{ c.save(); c.translate(p.x,p.y); c.rotate(p.a-Math.PI/2+(k%3-1)*.35);
+      c.fillRect(-u*.14,0,u*.28,u*.22); c.beginPath(); c.ellipse(0,u*.52,u*.22,u*.34,0,0,7);
+      if(k%2){ c.fill(); } else { c.fillStyle='#fff'; c.fill(); c.lineWidth=Math.max(1,u*.09); c.stroke(); c.fillStyle=col; } c.restore(); });
+  },
+  'candy-cane'(c,e,w,h,t,col){
+    const b=Math.max(8,Math.min(w,h)/10), lw=Math.max(1,t*.5);
+    c.save(); c.beginPath(); c.rect(0,0,w,h); { const x=b,y=b,W=w-2*b,H=h-2*b,rr=b*.6; c.moveTo(x+rr,y); c.arcTo(x+W,y,x+W,y+H,rr); c.arcTo(x+W,y+H,x,y+H,rr); c.arcTo(x,y+H,x,y,rr); c.arcTo(x,y,x+W,y,rr); c.closePath(); } c.clip('evenodd');
+    c.lineWidth=b*.5; c.lineCap='butt'; for(let d=-h;d<w+h;d+=b*1.3){ c.beginPath(); c.moveTo(d,0); c.lineTo(d+h,h); c.stroke(); }
+    c.restore(); c.lineWidth=lw; c.strokeRect(lw/2,lw/2,w-lw,h-lw); roundRect(c,b,b,w-2*b,h-2*b,b*.6); c.stroke();
+  },
+  'holly'(c,e,w,h,t,col){
+    const s=Math.min(w,h)*.26, g=Math.max(2,t*.6);
+    c.lineWidth=t; roundRect(c,t/2,t/2,w-t,h-t,s*.25); c.stroke(); c.lineWidth=Math.max(1,t*.4); roundRect(c,t*2.5,t*2.5,w-t*5,h-t*5,s*.2); c.stroke(); void g;
+    [[s*.12,s*.12,Math.PI/4],[w-s*.12,s*.12,Math.PI*.75],[w-s*.12,h-s*.12,-Math.PI*.75],[s*.12,h-s*.12,-Math.PI/4]].forEach(([x,y,a])=>{
+      c.save(); c.fillStyle='#fff'; c.beginPath(); c.arc(x+Math.cos(a)*s*.35,y+Math.sin(a)*s*.35,s*.55,0,7); c.fill(); c.restore(); hollyCluster(c,x+Math.cos(a)*s*.12,y+Math.sin(a)*s*.12,s*.75,a,col); });
+  },
+  'snowflakes'(c,e,w,h,t,col){
+    const u=Math.max(10,Math.min(w,h)/8);
+    c.lineWidth=Math.max(1,t*.5); roundRect(c,u*1.25,u*1.25,w-u*2.5,h-u*2.5,u*.4); c.stroke();
+    edgePoints(u*.6,u*.6,w-u*1.2,h-u*1.2,u*1.35).forEach((p,k)=>snowflake(c,p.x,p.y,(k%2?u*.36:u*.5),Math.max(1.5,u*.1)));
+  },
+  'xmas-trees'(c,e,w,h,t,col){
+    const s=Math.max(16,Math.min(w,h)/4.2);
+    c.lineWidth=t; roundRect(c,t/2,t/2,w-t,h-t,s*.2); c.stroke();
+    const n=Math.max(3,Math.round((w-2*t)/(s*.62))); for(let i=0;i<n;i++){ const x=t+(w-2*t)*(i+.5)/n, big=i%2===0; treeShape(c,x,h-t,big?s:s*.72); }
+    c.fillRect(t,h-t-s*.06,w-2*t,s*.06);
+    const m=Math.max(3,Math.round(n*1.3)); for(let i=0;i<m;i++){ const x=t+(w-2*t)*(i+.5)/m, y=t+s*(i%2?.28:.42); c.beginPath(); starPath(c,x,y,s*.11,s*.11); c.fill(); }
+  },
+  'baubles'(c,e,w,h,t,col){
+    c.lineWidth=t; roundRect(c,t/2,t/2,w-t,h-t,Math.min(w,h)*.08); c.stroke();
+    const r=Math.max(8,Math.min(w,h)*.075), n=Math.max(3,Math.round(w/(r*3.4))); c.lineWidth=Math.max(1,t*.4);
+    for(let i=0;i<n;i++){ const x=w*(i+.5)/n, len=r*(i%2?1.4:2.4); c.beginPath(); c.moveTo(x,t); c.lineTo(x,t+len); c.stroke(); bauble(c,x,t+len+r*1.2,r,i%3,col); }
+    const sr=Math.max(3,r*.28), m=Math.max(3,Math.round(w/(sr*5))); for(let i=0;i<m;i++){ c.beginPath(); starPath(c,w*(i+.5)/m,h-t*2-sr*1.6,sr*1.4,sr*1.4); c.fill(); }
+  },
+  'gift-bow'(c,e,w,h,t,col){
+    const s=Math.min(w*.32,h*.34), top=s*.42;
+    c.lineWidth=t; roundRect(c,t/2,top,w-t,h-top-t/2,Math.min(w,h)*.06); c.stroke();
+    c.lineWidth=Math.max(1,t*.45); roundRect(c,t*2.6,top+t*2.1,w-t*5.2,h-top-t*4.6,Math.min(w,h)*.04); c.setLineDash([t*1.6,t*1.2]); c.stroke(); c.setLineDash([]);
+    bowShape(c,w/2,top,s,col);
+  },
+  'snowy'(c,e,w,h,t,col){
+    const u=Math.max(8,Math.min(w,h)/10);
+    c.lineWidth=t; roundRect(c,t/2,t/2,w-t,h-t,u); c.stroke();
+    // snow cap with a lumpy edge, then icicles under it
+    const capY=u*1.3; c.beginPath(); c.moveTo(t,t); c.lineTo(w-t,t); c.lineTo(w-t,capY);
+    const n=Math.max(4,Math.round(w/(u*2.4))); for(let i=n;i>0;i--){ const x0=t+(w-2*t)*i/n, x1=t+(w-2*t)*(i-1)/n, dip=capY+(i%2?u*.55:u*.25); c.quadraticCurveTo((x0+x1)/2,dip+u*.5,x1,capY); }
+    c.closePath(); c.fillStyle='#fff'; c.fill(); c.fillStyle=col; c.lineWidth=Math.max(1,t*.6); c.stroke();
+    const m=Math.max(5,Math.round(w/(u*1.1))); for(let i=1;i<m;i++){ const x=t+(w-2*t)*i/m, L=u*(i%3===0?1.5:i%2?.9:1.2); c.beginPath(); c.moveTo(x-u*.22,capY+u*.25); c.lineTo(x+u*.22,capY+u*.25); c.lineTo(x,capY+u*.25+L); c.closePath(); c.fill(); }
+    // snow on the ground
+    c.beginPath(); c.moveTo(t,h-t); const k=Math.max(3,Math.round(w/(u*4))); for(let i=0;i<k;i++){ const x0=t+(w-2*t)*i/k, x1=t+(w-2*t)*(i+1)/k; c.quadraticCurveTo((x0+x1)/2,h-t-u*(i%2?1.3:.8),x1,h-t); } c.lineWidth=Math.max(1,t*.6); c.stroke();
+    snowflake(c,u*1.4,h-u*2.6,u*.75,Math.max(1.5,u*.16)); snowflake(c,w-u*1.4,h-u*2.6,u*.75,Math.max(1.5,u*.16));
+  },
+  'bells'(c,e,w,h,t,col){
+    const s=Math.min(w,h)*.3;
+    c.lineWidth=t; c.strokeRect(t/2,t/2,w-t,h-t); c.lineWidth=Math.max(1,t*.4); c.strokeRect(t*2.5,t*2.5,w-t*5,h-t*5);
+    for(const [x,sg] of [[s*.62,1],[w-s*.62,-1]]){ c.fillStyle='#fff'; c.fillRect(x-s*.62,0,s*1.24,s*1.15); c.fillStyle=col;
+      bellShape(c,x-sg*s*.16,s*.56,s*.62,sg*.25,col); bellShape(c,x+sg*s*.16,s*.62,s*.62,-sg*.12,col); hollyLeaf(c,x,s*.1,s*.38,sg>0?0:Math.PI); berry(c,x,s*.13,s*.07,col); }
+  },
+  'garland'(c,e,w,h,t,col){
+    const u=Math.max(8,Math.min(w,h)/11), m=u*1.1;
+    c.lineWidth=Math.max(1,u*.16); c.lineCap='round';
+    c.lineWidth=Math.max(1,u*.13);
+    edgePoints(m,m,w-2*m,h-2*m,u*.6).forEach((p,k)=>{ const nx=Math.cos(p.a), ny=Math.sin(p.a), tx=-ny, ty=nx;
+      for(const sg of [-1,1]){ const L=u*(k%2?.8:.95); c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(p.x+sg*nx*L+tx*L*.6,p.y+sg*ny*L+ty*L*.6); c.stroke(); } });
+    c.lineCap='butt';
+    edgePoints(m,m,w-2*m,h-2*m,u*3.6).forEach((p,k)=>{ c.fillStyle='#fff'; c.beginPath(); c.arc(p.x,p.y,u*.75,0,7); c.fill(); c.fillStyle=col;
+      if(k%2){ berry(c,p.x-u*.25,p.y,u*.32,col); berry(c,p.x+u*.25,p.y-u*.1,u*.28,col); berry(c,p.x,p.y+u*.3,u*.26,col); }
+      else { c.beginPath(); starPath(c,p.x,p.y,u*.7,u*.7); c.fill(); } });
+  },
+};
 
 function shapePath(c,kind,x,y,w,h){
   const cx=x+w/2, cy=y+h/2; c.beginPath();
@@ -815,9 +941,11 @@ PANELS.frames={title:()=> 'Frames', build(b){
   const e=sel(); const editing=e&&e.type==='frame';
   b.append(h('p',{class:'muted',style:{margin:'4px 0 10px'}},editing?'Tap a style to change the selected frame.':'Tap a frame to add it. You can add as many as you like and resize each one.'));
   const g=h('div',{class:'grid g3'});
-  FRAME_STYLES.forEach(([s,label])=>g.append(h('button',{class:'tile',onclick:()=>{ const cur=sel(); if(cur&&cur.type==='frame'){ cur.style=s; changed(); refreshPanel(); } else addElement('frame',{style:s,thick:Math.max(2,Math.round(Math.min(LW(lab),LH(lab))/60)),radius:Math.round(Math.min(LW(lab),LH(lab))*.08)}); }},
-    tileCanvas((c,W,H)=>{ c.save(); c.translate(8,8); drawFrame(c,{style:s,thick:4,radius:14},W-16,H-16); c.restore(); },.62),label)));
-  b.append(g);
+  const tile=([s,label])=>h('button',{class:'tile',onclick:()=>{ const cur=sel(); if(cur&&cur.type==='frame'){ cur.style=s; changed(); refreshPanel(); } else addElement('frame',{style:s,thick:Math.max(2,Math.round(Math.min(LW(lab),LH(lab))/60)),radius:Math.round(Math.min(LW(lab),LH(lab))*.08)}); }},
+    tileCanvas((c,W,H)=>{ c.save(); c.translate(8,8); drawFrame(c,{style:s,thick:4,radius:14},W-16,H-16); c.restore(); },.62),label);
+  FRAME_STYLES.filter(f=>!XMAS[f[0]]).forEach(f=>g.append(tile(f)));
+  const gx=h('div',{class:'grid g3'}); FRAME_STYLES.filter(f=>XMAS[f[0]]).forEach(f=>gx.append(tile(f)));
+  b.append(sec('🎄 Christmas'),gx,sec('Everyday'),g);
 }};
 
 PANELS.uploads={title:()=> 'Photos', build(b){
